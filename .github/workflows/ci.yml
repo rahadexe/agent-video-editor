@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+
+      - name: Install FFmpeg and Python dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          pip install -r requirements.txt
+
+      - name: Verify zero binary media leaks
+        run: |
+          python - <<'EOF'
+          import pathlib, sys
+          bad_exts = {
+              ".mp4", ".mov", ".mkv", ".avi", ".webm",
+              ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg",
+              ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg",
+              ".ttf", ".otf", ".woff", ".woff2", ".zip",
+          }
+          skip = {".git", "node_modules", "__pycache__"}
+          leaks = [
+              p.as_posix()
+              for p in sorted(pathlib.Path(".").rglob("*"))
+              if p.is_file() and not (skip & set(p.parts)) and p.suffix.lower() in bad_exts
+          ]
+          if leaks:
+              print("Forbidden binary media files detected:", leaks, file=sys.stderr)
+              sys.exit(1)
+          print("Zero binary media leaks detected.")
+          EOF
+
+      - name: Check Python syntax
+        run: |
+          python - <<'EOF'
+          import ast, pathlib
+          for p in sorted(pathlib.Path(".").rglob("*.py")):
+              if "node_modules" in p.parts:
+                  continue
+              ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
+          print("All Python scripts parsed cleanly.")
+          EOF
+
+      - name: Run pipeline and setup doctors
+        run: |
+          python scripts/pipeline.py doctor
+          python scripts/setup_doctor.py
+
+      - name: Install engine dependencies and typecheck
+        working-directory: engine
+        run: |
+          npm install --no-fund
+          npm run typecheck

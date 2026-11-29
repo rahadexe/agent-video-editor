@@ -1,0 +1,83 @@
+# ============================================================
+# Agent Video Editor: Strict Asset and Privacy Protection
+# Keep personal media, raw footage, renders, caches, and secrets
+# strictly local so forks stay lightweight and leak-free.
+# ============================================================
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Node / Remotion build artifacts
+engine/node_modules/
+engine/build/
+engine/out/
+engine/.remotion/
+npm-debug.log*
+
+# Python caches & virtualenvs
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+
+# Local user inputs, caches, work dirs & renders (keep folder scaffolding)
+inputs/raw_video/*
+!inputs/raw_video/.gitkeep
+inputs/raw_audio/*
+!inputs/raw_audio/.gitkeep
+
+work/*
+!work/.gitkeep
+
+projects/*
+!projects/.gitkeep
+
+outputs/video/clean_cuts/*
+!outputs/video/clean_cuts/.gitkeep
+outputs/video/previews/*
+!outputs/video/previews/.gitkeep
+outputs/video/final/*
+!outputs/video/final/.gitkeep
+outputs/audio/clean_cuts/*
+!outputs/audio/clean_cuts/.gitkeep
+outputs/audio/mixes/*
+!outputs/audio/mixes/.gitkeep
+
+# Local Reusable Asset Vault & per-project Remotion media (bring your own!)
+engine/public/media/*
+!engine/public/media/.gitkeep
+
+engine/public/assets/registry.json
+engine/public/assets/logos/*
+!engine/public/assets/logos/.gitkeep
+engine/public/assets/characters/*
+!engine/public/assets/characters/.gitkeep
+engine/public/assets/creator/*
+!engine/public/assets/creator/.gitkeep
+engine/public/assets/thumbnails/*
+!engine/public/assets/thumbnails/.gitkeep
+engine/public/assets/sfx/*
+!engine/public/assets/sfx/.gitkeep
+engine/public/assets/music/*
+!engine/public/assets/music/.gitkeep
+engine/public/assets/icons/*
+!engine/public/assets/icons/.gitkeep
+engine/public/assets/fonts/*
+!engine/public/assets/fonts/.gitkeep
+engine/public/assets/broll/*
+!engine/public/assets/broll/.gitkeep
+
+# User-created Remotion compositions (keep starter_demo tracked)
+engine/src/projects/*
+!engine/src/projects/starter_demo/
+
+# Browser profiles & OS junk
+.chrome_profile/
+.DS_Store
+Thumbs.db
+desktop.ini

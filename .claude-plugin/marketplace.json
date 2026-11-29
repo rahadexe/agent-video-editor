@@ -1,0 +1,34 @@
+{
+  "name": "agent-video-editor",
+  "owner": {
+    "name": "Agent Video Editor Contributors"
+  },
+  "description": "Autonomous local video editing skills for AI coding agents: dual-mode raw cutting, 16:9 screen tutorial motion graphics, 9:16 vertical Reels and Shorts, commercial digital product ads, and Bangla TTS script optimization.",
+  "plugins": [
+    {
+      "name": "raw-cut",
+      "source": "./skills/raw-cut",
+      "description": "Dual-mode (Audio-Only and Video) raw take cleaner removing silences, pauses, false starts, retakes, and background voices via Python and FFmpeg."
+    },
+    {
+      "name": "raw-clip-motion-editor",
+      "source": "./skills/raw-clip-motion-editor",
+      "description": "Hybrid screen tutorial and pure-audio 16:9 motion graphics editor with screen activity analysis, beat EDL validation, and Remotion rendering."
+    },
+    {
+      "name": "reels-motion-editor",
+      "source": "./skills/reels-motion-editor",
+      "description": "Multi-style 9:16 vertical motion graphics Reels and Shorts editor with millisecond voice sync and zero card clutter."
+    },
+    {
+      "name": "digital-product-ad-editor",
+      "source": "./skills/digital-product-ad-editor",
+      "description": "Commercial 9:16 and 16:9 motion graphics ad director with frame-0 action hooks and boxless official logos."
+    },
+    {
+      "name": "cartesia-bangla-voice",
+      "source": "./skills/cartesia-bangla-voice",
+      "description": "Bangla TTS script optimizer that fixes pronunciation of English brand names, verb endings, numbers, and punctuation for Cartesia and AI voice tools."
+    }
+  ]
+}

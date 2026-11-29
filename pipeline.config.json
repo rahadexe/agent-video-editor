@@ -1,0 +1,110 @@
+{
+  "name": "agent-video-editor",
+  "version": "1.0.0",
+  "description": "Open-source, self-maintaining, multi-style AI agent video editing pipeline: Raw Cut (Stage 1) -> Motion Graphics EDL & Remotion Engine (Stage 2 & 3) with a local reusable Asset Vault.",
+  "automation": {
+    "cli": "scripts/pipeline.py",
+    "commands": {
+      "status": "python scripts/pipeline.py status",
+      "sync_assets": "python scripts/pipeline.py sync-assets",
+      "add_asset": "python scripts/pipeline.py add-asset <file> --category auto --tags <tags>",
+      "find_asset": "python scripts/pipeline.py find-asset <query>",
+      "ingest_input": "python scripts/pipeline.py ingest-input <file>",
+      "new_project": "python scripts/pipeline.py new-project <slug> --mode hybrid|pure-audio --style <style_id>",
+      "new_style": "python scripts/pipeline.py new-style <style_id> --name \"<Name>\"",
+      "doctor": "python scripts/pipeline.py doctor"
+    }
+  },
+  "paths": {
+    "inputs": {
+      "root": "inputs",
+      "raw_video": "inputs/raw_video",
+      "raw_audio": "inputs/raw_audio"
+    },
+    "skills": {
+      "root": "skills",
+      "raw_cut": {
+        "doc": "skills/raw-cut/SKILL.md",
+        "script": "skills/raw-cut/scripts/rawcut.py"
+      },
+      "raw_clip_motion_editor": {
+        "doc": "skills/raw-clip-motion-editor/SKILL.md",
+        "references": "skills/raw-clip-motion-editor/references",
+        "assets": "skills/raw-clip-motion-editor/assets",
+        "scripts": {
+          "align_words": "skills/raw-clip-motion-editor/scripts/align_words.py",
+          "check_transcript": "skills/raw-clip-motion-editor/scripts/check_transcript.py",
+          "analyze_activity": "skills/raw-clip-motion-editor/scripts/analyze_activity.py",
+          "segment": "skills/raw-clip-motion-editor/scripts/segment.py",
+          "make_beats": "skills/raw-clip-motion-editor/scripts/make_beats.py",
+          "check_idle": "skills/raw-clip-motion-editor/scripts/check_idle.py"
+        }
+      },
+      "reels_motion_editor": {
+        "doc": "skills/reels-motion-editor/SKILL.md",
+        "references": "skills/reels-motion-editor/references",
+        "styles": "skills/reels-motion-editor/references/styles"
+      },
+      "digital_product_ad_editor": {
+        "doc": "skills/digital-product-ad-editor/SKILL.md",
+        "references": "skills/digital-product-ad-editor/references",
+        "styles": "skills/digital-product-ad-editor/references/styles"
+      },
+      "cartesia_bangla_voice": {
+        "doc": "skills/cartesia-bangla-voice/SKILL.md",
+        "references": "skills/cartesia-bangla-voice/references"
+      }
+    },
+    "styles": {
+      "root": "styles",
+      "registry": "styles/registry.json",
+      "template": "styles/_template/STYLE.md",
+      "engine_styles": "engine/src/styles"
+    },
+    "engine": {
+      "root": "engine",
+      "entry": "engine/src/index.ts",
+      "root_component": "engine/src/Root.tsx",
+      "shared": "engine/src/shared",
+      "assets_helper": "engine/src/shared/assets.ts",
+      "projects_src": "engine/src/projects",
+      "public": "engine/public",
+      "assets": {
+        "root": "engine/public/assets",
+        "registry": "engine/public/assets/registry.json",
+        "logos": "engine/public/assets/logos",
+        "characters": "engine/public/assets/characters",
+        "creator": "engine/public/assets/creator",
+        "thumbnails": "engine/public/assets/thumbnails",
+        "sfx": "engine/public/assets/sfx",
+        "music": "engine/public/assets/music",
+        "icons": "engine/public/assets/icons",
+        "fonts": "engine/public/assets/fonts",
+        "broll": "engine/public/assets/broll"
+      },
+      "media": "engine/public/media",
+      "still_script": "engine/scripts/render_still.mjs"
+    },
+    "projects": "projects",
+    "work": "work",
+    "outputs": {
+      "root": "outputs",
+      "video": {
+        "final": "outputs/video/final",
+        "clean_cuts": "outputs/video/clean_cuts",
+        "previews": "outputs/video/previews"
+      },
+      "audio": {
+        "clean_cuts": "outputs/audio/clean_cuts",
+        "mixes": "outputs/audio/mixes"
+      }
+    }
+  },
+  "render_presets": {
+    "preview_540p": "--scale=0.5 --codec=h264 --crf=23 --pixel-format=yuv420p --image-format=jpeg --jpeg-quality=85 --concurrency=5",
+    "1080p_standard": "--codec=h264 --crf=18 --pixel-format=yuv420p --image-format=jpeg --jpeg-quality=95 --concurrency=5",
+    "1080p_master": "--codec=h264 --crf=16 --pixel-format=yuv420p --image-format=png --audio-bitrate=320k --concurrency=5",
+    "4k_uhd_master": "--scale=2 --codec=h264 --crf=16 --pixel-format=yuv420p --image-format=png --audio-bitrate=320k --concurrency=4"
+  },
+  "projects": {}
+}

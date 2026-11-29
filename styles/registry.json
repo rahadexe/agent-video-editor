@@ -1,0 +1,93 @@
+{
+  "version": "1.0.0",
+  "default_by_mode": {
+    "pure_audio_motion_graphics": "clean_light_studio",
+    "hybrid_screen_tutorial": "hybrid_tutorial_studio"
+  },
+  "styles": {
+    "clean_light_studio": {
+      "id": "clean_light_studio",
+      "name": "Clean Light Studio Minimal",
+      "status": "active",
+      "best_for": [
+        "pure_audio_motion_graphics",
+        "faceless_explainer",
+        "ai_productivity_tips",
+        "vertical_reels"
+      ],
+      "spec": "styles/clean_light_studio/STYLE.md",
+      "engine_module": "engine/src/styles/cleanLightStudio.tsx",
+      "reference_project": "",
+      "palette": {
+        "canvas_intro": "linear-gradient(155deg, #FAFCFF 0%, #EEF4FC 55%, #E0ECFA 100%)",
+        "canvas_body": "linear-gradient(145deg, #F5F9FF 0%, #E7F0FC 55%, #D8E8FA 100%)",
+        "ink": "#0F172A",
+        "muted": "#64748B",
+        "primary": "#1E6FB8",
+        "accent": "#D97757",
+        "positive": "#10B981",
+        "negative": "#E0343B"
+      },
+      "typography": {
+        "latin": "Inter",
+        "bangla": "Hind Siliguri"
+      },
+      "motion_profile": "Critically damped glides, zero bounce, 65-85% negative space, floating hero objects"
+    },
+    "hybrid_tutorial_studio": {
+      "id": "hybrid_tutorial_studio",
+      "name": "Hybrid Screen Tutorial Studio",
+      "status": "active",
+      "best_for": [
+        "hybrid_screen_tutorial",
+        "software_walkthrough",
+        "tool_demo"
+      ],
+      "spec": "styles/hybrid_tutorial_studio/STYLE.md",
+      "engine_module": "engine/src/styles/hybridTutorialStudio.tsx",
+      "reference_project": "",
+      "palette": {
+        "canvas_hook": "linear-gradient(155deg, #FAFCFF 0%, #EEF4FC 55%, #E0ECFA 100%)",
+        "canvas_explainer": "linear-gradient(145deg, #F4F8FE 0%, #E5EFFB 55%, #D5E6F8 100%)",
+        "ink": "#0F172A",
+        "primary": "#1E6FB8",
+        "positive": "#1FB56B",
+        "negative": "#E0343B",
+        "highlight": "#E8FF2B"
+      },
+      "typography": {
+        "latin": "Inter",
+        "bangla": "Hind Siliguri"
+      },
+      "motion_profile": "Energetic hook + calm explainers + 12-frame MG<->RAW rounded-card reveals, pixel-verified zooms & arrows"
+    },
+    "warm_editorial_studio": {
+      "id": "warm_editorial_studio",
+      "name": "Warm Editorial Light Studio",
+      "status": "active",
+      "best_for": [
+        "commercial_ad",
+        "digital_product_promo",
+        "editorial_reels"
+      ],
+      "spec": "styles/warm_editorial_studio/STYLE.md",
+      "engine_module": "engine/src/styles/warmEditorialStudio.tsx",
+      "reference_project": "",
+      "palette": {
+        "canvas_intro": "linear-gradient(155deg, #FCF9F4 0%, #F6F0E6 55%, #EDE4D5 100%)",
+        "canvas_body": "linear-gradient(150deg, #FAF7F2 0%, #F4EEE3 55%, #EFE7DA 100%)",
+        "ink": "#0F172A",
+        "muted": "#64748B",
+        "primary": "#047857",
+        "accent": "#059669",
+        "positive": "#10B981",
+        "negative": "#E11D48"
+      },
+      "typography": {
+        "latin": "Inter",
+        "bangla": "Hind Siliguri"
+      },
+      "motion_profile": "Warm alabaster paper, subtle dot-matrix drift, boxless official logos, diagonal architectural wipes"
+    }
+  }
+}

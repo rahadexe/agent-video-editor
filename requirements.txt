@@ -1,0 +1,6 @@
+# Core Python dependencies for raw-cut & motion-editor analysis scripts
+numpy>=1.24.0
+Pillow>=10.0.0
+
+# Optional: Local GPU transcription (uncomment if you have an NVIDIA GPU)
+# faster-whisper>=1.0.0
