@@ -13,17 +13,26 @@ Whenever a user hands you this repository for the first time (for example after 
 1. Ask one concise question if their goal is not already clear:
    - Do they want **Motion Graphics / Reels / Ads only** (from clean audio or scripts)?
    - Or do they want the **Full Pipeline** including **Raw Cut** (cleaning pauses, silences, and retakes from raw recordings)?
-2. Run the cross-platform diagnostic:
+2. Run the diagnostic and say honestly whether **your own model can take audio input**:
    ```bash
-   python scripts/setup_doctor.py
+   python scripts/setup_doctor.py --agent-hears yes|no
    ```
-3. Give the user an honest summary of their machine (OS, CPU/RAM, NVIDIA GPU vs CPU only, FFmpeg, Node.js, Python packages, and Remotion install status).
-4. **Adaptive 4-Tier Transcription Check (Required for Raw Cut and Synced Motion Graphics):**
-   Accurate timing is required for both raw cutting and voice-synced motion graphics. Never guess timestamps blindly. Always check in this order:
-   - **Tier 1 (Native Multimodal Audio First):** Check if you (the running AI agent, such as Antigravity or a multimodal Gemini model) can hear audio directly. If yes, generate transcripts and verify cuts directly with zero Whisper installation and zero extra API keys.
-   - **Tier 2 (Local `faster-whisper`):** For text-only agents, check `setup_doctor.py`. On an NVIDIA GPU, `faster-whisper` (`large-v3`) runs fast and accurately offline. On a strong multi-core CPU (8+ cores, 16+ GB RAM), Whisper also works reasonably well for short clips, though it is slower on long videos or Bangla. On low-spec CPUs, warn the user honestly before installing it.
-   - **Tier 3 (Free Cloud API Fallback):** When neither native audio nor local Whisper is practical, guide the user to set a free Google AI Studio key (`GEMINI_API_KEY` in `.env`, never printed or committed).
-   - **Tier 4 (Last Resort: Any Transcript File or API Key):** If nothing else works (text-only model plus weak PC and no working Whisper), do **not** stall or fake motion graphics timing. Tell the user clearly what the limitation is and ask them either to share **any timed transcript file** (`.srt`, `.vtt`, `.json`, or timestamped `.txt` from any tool) **or** to add a free `GEMINI_API_KEY` so you can immediately sync the edit accurately.
+   (`--json` gives the same report as structured data.)
+3. Relay the doctor's `Tell the user:` line and its ranked **transcription plan** in the user's language. The plan is
+   computed for this machine and this agent, best quality first:
+   1. **Your own audio input** (if your model hears audio): write the timed transcript yourself, then pass it on with
+      `--transcript` (raw-cut) or `align_words.py` (motion editors).
+   2. **Free Gemini key** (`GEMINI_API_KEY`, aistudio.google.com): hears retakes, strongest on Bangla.
+   3. **Local faster-whisper on an NVIDIA GPU**: free and offline.
+   4. **Free Groq key** (`GROQ_API_KEY`, console.groq.com): Whisper large-v3 with word times. The right answer for
+      weak or CPU-only PCs.
+   5. **faster-whisper on a strong CPU**: works for short clips, slow on long Bangla recordings.
+   6. **Paid / custom**: `OPENAI_API_KEY`, or any OpenAI-compatible endpoint (`RAWCUT_STT_*` or `RAWCUT_*`).
+   7. **Any timed transcript file** (`.srt`, `.vtt`, `.json`, timestamped `.txt`) from YouTube Studio, CapCut, a phone
+      app or anything else. Always works.
+4. **Never stall and never invent timings.** If nothing is ready (text-only model, weak PC, no key), say so in one or
+   two plain lines and offer the two one-minute fixes: a free Groq or Gemini key in `.env`, or a subtitle file. Keys
+   are never printed, logged or committed.
 5. Install only the dependencies required for the user's chosen path (`pip install -r requirements.txt` and `cd engine && npm install`), then run `python scripts/pipeline.py doctor`.
 
 ---
@@ -47,17 +56,63 @@ Whenever a user hands you this repository for the first time (for example after 
 
 3. **Multi-Style Design System (`styles/` and `engine/src/styles/`):**
    - Read `styles/registry.json` at project intake and select an active style (`clean_light_studio`, `hybrid_tutorial_studio`, or `warm_editorial_studio`).
-   - To add a new style:
-     1. Run `python scripts/pipeline.py new-style <style_id> --name "<Display Name>" --best-for "..."`
-     2. Document its rules in `styles/<style_id>/STYLE.md`.
-     3. Implement its React backdrop and palette tokens in `engine/src/styles/<style_id>.tsx` and register it in `engine/src/styles/index.ts`.
+   - Styles live in two layers, linked in `styles/registry.json`:
+     - **Skill directions** (`skills/<skill>/references/styles/*.md`): portable look-and-feel docs that travel with a skill.
+     - **Workspace styles** (`styles/<id>/STYLE.md` + `engine/src/styles/<module>.tsx`): the runnable tokens and backdrop.
+     `skill_refs` says which direction a workspace style implements; `skill_only_directions` lists docs-only looks.
+   - To add a new style, run `python scripts/pipeline.py new-style <style_id> --name "<Display Name>" --best-for "..."`.
+     It writes the spec from the template, scaffolds the engine module, registers it in `engine/src/styles/index.ts`
+     and in the registry. Then fill in the spec and tune the palette and backdrop.
 
-4. **Self-Improvement Loop (Learn Once, Apply Forever):**
-   - Whenever the user corrects a visual choice, pacing rule, font, color, audio loudness level, pronunciation fix, or workflow step:
-     1. Apply the change to the current video immediately.
-     2. Save the permanent rule to the matching canonical file (`styles/<id>/STYLE.md`, the relevant `skills/*/SKILL.md`, `skills/cartesia-bangla-voice/references/word-fixes.md`, or `AGENTS.md`).
-     3. Append a concise entry to `CHANGELOG.md`.
-   - Over time, the user's local pipeline adapts automatically to their exact creative taste.
+4. **Memory: Rules, Recipes and the Brief (Learn Once, Reuse What Worked):**
+   The studio remembers in three ways. Pick the one that matches what the user means.
+
+   - **Rules** are one-sentence preferences. Each lives at the narrowest scope that is true:
+
+     | Scope | File | Applies to |
+     |---|---|---|
+     | `global` | `AGENTS.md` | every video |
+     | `skill:<name>` | `skills/<name>/SKILL.md` | every video made with that skill |
+     | `style:<id>` | `styles/<id>/STYLE.md` | every video in that look |
+     | `recipe:<id>` | `recipes/<id>/RECIPE.md` | every video made like that recipe |
+     | `project:<slug>` | `projects/<slug>/PROJECT.md` | this video only |
+
+   - **Recipes** are finished videos frozen for reuse: code snapshot, settings, the exact rules in force, and the
+     fixes made on that video ("lessons"). `finalize <slug> --recipe <id>` creates one. Then write its
+     `## Signature` in `RECIPE.md`: 3-6 bullets on what makes it work.
+   - **The brief** (`projects/<slug>/BRIEF.md`, from `pipeline.py brief <slug>`) merges every rule that applies to
+     one video in a fixed order: global, skill, style, recipe, project. **Later sections win a conflict; the user's
+     words in the current conversation win over everything.** Read it before building; regenerate it after any
+     `learn`.
+
+   **The user never manages memory. You do, without being asked:**
+   - Every correction is recorded in the same turn (`learn ... --scope project:<slug>` by default). Never ask
+     "should I remember this?"; just say "Saved: ..." in one line.
+   - A fix the user already made on another video is **promoted automatically** by `learn`: to the shared style
+     when both videos used it, otherwise to `global`. Relay the `PROMOTED` line to the user in one sentence.
+   - If `learn` prints `NOTE: a rule ... already says this`, the rule was in the brief and you missed it.
+     Re-read `BRIEF.md` and check the rest of the video against it before going on.
+   - Briefs refresh themselves after every `learn` and `forget`.
+   - `--like` takes a recipe id, `last`, or a project slug. A project that was never finalized is frozen on the
+     fly, so "make it like the one from last week" never needs a separate step.
+
+   **What the user says, and what to do:**
+
+   | The user says | Do this |
+   |---|---|
+   | "Fix this" (about the current video) | Fix it, then `learn "<rule>" --scope project:<slug>` |
+   | "Always do it this way" / "never do that again" | Fix it, then `learn` at `global`, or the `style:`/`skill:` it belongs to. Ask once if the scope is unclear. |
+   | "This one is final" / "perfect, done" | `finalize <slug> --recipe <id>`, write the Signature, then ask which lessons should apply to every video and promote them with `learn --scope global|style:|skill:` |
+   | "Make the next one like that one" | `new-project <slug> --like <id>` (recipe + its lessons + everything learned since) |
+   | "Exactly like that one, don't change anything" | `new-project <slug> --like <id> --exact` (frozen rules; newer ones are listed as "Not applied") |
+   | "Like that one, but in a different look" | `new-project <slug> --like <id> --style <other>` |
+   | "A new look" | `new-style ...` (see rule 3), or reuse a skill direction linked in `styles/registry.json` |
+   | "Forget that rule" / changed their mind | `learn --forget "<text>" --scope <scope>` |
+   | "Make it like video X" (X never finalized) | `new-project <slug> --like X` (freezes X on the fly) |
+   | "Like the last one" | `new-project <slug> --like last` |
+
+   Pronunciation fixes go in `skills/cartesia-bangla-voice/references/word-fixes.md`.
+   At the start of every task: `pipeline.py status`, then `pipeline.py brief <slug>` and follow it.
 
 5. **Preview Before Final Render and End-of-Task Hygiene Gate:**
    - Never run a heavy 1080p or 4K MP4 render before showing the user a live **Remotion Studio** preview (`cd engine && npm run studio`) or QA spot stills (`engine/scripts/render_still.mjs`).
@@ -66,7 +121,8 @@ Whenever a user hands you this repository for the first time (for example after 
      python scripts/pipeline.py sync-assets
      python scripts/pipeline.py doctor
      ```
-     and when TypeScript files changed, `npm run typecheck` inside `engine/`. All checks must pass with 0 errors.
+     and when TypeScript files changed, `npm run typecheck` inside `engine/`. When you changed code in `scripts/` or
+     `skills/`, also run `python scripts/check_repo.py` and `python -m pytest -q tests`. All checks must pass.
 
 ---
 
@@ -133,10 +189,16 @@ python skills/raw-cut/scripts/rawcut.py run "inputs/raw_video/<raw>.mp4" "output
 
 # Audio-only mode (zero video processing, works on .mp3/.wav/.mp4):
 python skills/raw-cut/scripts/rawcut.py run "inputs/raw_audio/<raw>.mp3" "outputs/audio/clean_cuts/<slug>_clean.wav" "work/<slug>" --mode audio --also-mp3
+
+# No key / no GPU: use a timed transcript (yours or the user's)
+python skills/raw-cut/scripts/rawcut.py run "inputs/raw_audio/<raw>.mp3" "outputs/audio/clean_cuts/<slug>_clean.wav" "work/<slug>" --mode audio --transcript "inputs/raw_audio/<raw>.srt"
 ```
 
 ### Stage 2: Transcript, Activity, and Beat EDL (`skills/raw-clip-motion-editor`)
 ```bash
+# Get word timings one of three ways:
+python skills/raw-clip-motion-editor/scripts/transcript_io.py stt <voice.wav> --out projects/<slug>/transcript.json --lang bn   # Groq / OpenAI / custom key
+python skills/raw-clip-motion-editor/scripts/transcript_io.py import <subs.srt> --out projects/<slug>/transcript.json           # any subtitle file
 python skills/raw-clip-motion-editor/scripts/align_words.py projects/<slug>/sentences.json --out projects/<slug>/transcript.json
 python skills/raw-clip-motion-editor/scripts/check_transcript.py projects/<slug>/transcript.json --duration <seconds>
 

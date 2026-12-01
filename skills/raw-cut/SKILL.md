@@ -1,6 +1,7 @@
 ---
 name: raw-cut
-description: Clean-cut a RAW single-speaker recording — supports BOTH Video Mode (talking-head / screen recording with frame-locked lip-sync) AND Audio-Only Mode (pure voiceover cut with zero video processing, even from an .mp4 input). Removes silences, long pauses, false starts, retakes, repeated lines, and background voices (TV/phone/people), keeping one best take of every line with short even pauses. Use when the user gives a raw video or voiceover and asks to "clean it", "cut the pauses", "fix retakes", "audio raw cut করো", "voice clean করো", "video raw cut করো", or wants the clean base before motion graphics. Bangla + English speech. Cut only — no graphics, captions, zoom, colour or background removal.
+description: "Clean-cut a raw single-speaker recording (talking-head video or voice-only audio): removes silences, long pauses, false starts, retakes and background voices, keeping one best take per line with short even gaps and frame-exact lip-sync. Bangla + English. Runs on CPU-only PCs with a free API key or any timed transcript file. Use for \"clean my raw video\", \"cut the pauses\", \"fix retakes\", \"raw cut করো\", \"voice clean করো\". Cut only: no graphics or captions."
+compatibility: "Python 3.10+ with numpy (Pillow for video mode) and ffmpeg 6+. Transcription: an agent that hears audio, faster-whisper, a free Gemini or Groq key, or any timed transcript file."
 ---
 
 # raw-cut — Dual-Mode (Audio & Video) Raw Take → Clean Cut
@@ -9,7 +10,7 @@ description: Clean-cut a RAW single-speaker recording — supports BOTH Video Mo
 - **Video Mode (`--mode video`):** one clean `.mp4` where every line is said **once**, by the **best take**, with short even pauses (≈0.15–0.3 s by ear), **frame-locked lip-sync**, and nothing else changed.
 - **Audio-Only Mode (`--mode audio` / `--audio-only`):** one clean 48 kHz stereo PCM `.wav` (and/or `.mp3` via `--also-mp3`) with **zero video processing** — never encodes `master.mov`, never builds video contact sheets, and never touches video streams even if the input is an `.mp4`!
 
-Script: `scripts/rawcut.py` inside this skill folder (`skills/raw-cut/scripts/rawcut.py` in the full pipeline, or `<skill-dir>/scripts/rawcut.py` when installed standalone via `npx skills add`). Requires Python 3 + `numpy` + `ffmpeg` 7+ (`Pillow` needed only in video mode). Always set `PYTHONIOENCODING=utf8` on Windows. Run long commands in the background.
+Script: `scripts/rawcut.py` inside this skill folder (`skills/raw-cut/scripts/rawcut.py` in the full pipeline, or `<skill-dir>/scripts/rawcut.py` when installed standalone via `npx skills add`). Requires Python 3.10+ + `numpy` + `ffmpeg` 6+ (7+ recommended; `Pillow` only in video mode). `scripts/transcript_io.py` sits next to it (stdlib only). Always set `PYTHONIOENCODING=utf8` on Windows. Run long commands in the background.
 
 > **Standalone vs. Full Pipeline Paths:** Inside the full `agent-video-editor` workspace, write clean outputs to `outputs/audio/clean_cuts/` or `outputs/video/clean_cuts/` and cache to `work/<slug>`. When installed standalone as a skill in any other folder, write clean outputs next to the input file (for example `<name>_clean.wav` or `<name>_clean.mp4`) and cache in `./work/<slug>`.
 
@@ -34,20 +35,29 @@ $env:PYTHONIOENCODING="utf8"
 python skills/raw-cut/scripts/rawcut.py doctor
 ```
 - The result is cached for 30 days in the OS temp folder (never pollutes the skill folder). `run` calls it automatically. Use `doctor --force` only when something failed, or when you changed PC, key, or model.
-- Checks: ffmpeg/ffprobe, Pillow, CPU/RAM/disk, encode speed, API key + audio comprehension test, and latency.
-- **FAIL** → stop and tell the user the exact problem and fix. Never guess-cut with a broken setup.
+- Checks: ffmpeg/ffprobe, Pillow, CPU/RAM/disk, encode speed, every configured key (a live audio test, never printed), and picks the engine.
+- **FAIL** → stop and tell the user the exact problem and fix. Never guess-cut with a broken setup. (A missing engine is not a blocker when you pass `--transcript`.)
 - **WARN** → tell the user once, then continue.
 
-**Transcription engine order (cheapest reliable option first):**
+**Transcription: the doctor picks the best engine this machine can actually run.**
 
-| # | Engine | When | Setup |
-|---|---|---|---|
-| 1 | **Local** faster-whisper `large-v3` | NVIDIA GPU + `faster-whisper` installed | `pip install faster-whisper` |
-| 2 | **Free API**: Google AI Studio Gemini (`gemini-flash-latest`) | Free key | `GEMINI_API_KEY=...` (aistudio.google.com) |
-| 3 | **Router / paid API**: OpenAI-compatible audio model | Key set | `RAWCUT_BASE_URL`+`RAWCUT_API_KEY` (+`RAWCUT_MODEL`) |
-| – | Local on CPU | Last resort only | Slow (~4× realtime) and weak on Bangla |
+| Engine | When it is used | Setup |
+|---|---|---|
+| `local` faster-whisper `large-v3` | NVIDIA GPU + `faster-whisper` installed | `pip install faster-whisper` (free, offline) |
+| `api` Gemini chat-audio (`gemini-flash-latest`) | A free Google AI Studio key. **Best for retakes and Bangla.** | `GEMINI_API_KEY=...` from aistudio.google.com |
+| `stt` Whisper API with word times | Weak or CPU-only PC, no Gemini key | `GROQ_API_KEY` (free tier, console.groq.com), `OPENAI_API_KEY` (paid), or `RAWCUT_STT_BASE_URL` + `RAWCUT_STT_API_KEY` |
+| `api` custom chat-audio endpoint | Any OpenAI-compatible model that accepts `input_audio` | `RAWCUT_BASE_URL` + `RAWCUT_API_KEY` (+ `RAWCUT_MODEL`) |
+| `local` on CPU | Nothing else is set; slow (~4x realtime), weak on Bangla | `pip install faster-whisper` |
+| **transcript file** | No key, no GPU, or the agent heard the audio itself | `run ... --transcript subs.srt` (`.srt`, `.vtt`, `.json`, timestamped `.txt`) |
 
-Overrides: `RAWCUT_ENGINE=local|api`, `RAWCUT_LOCAL_MODEL`, `RAWCUT_LANG` (default `bn`). Put keys in env or `.env`. Never print a key.
+If the doctor says **FAIL: no transcription engine**, do not stop at "it failed". Tell the user, in their language, the
+options the doctor printed for *their* machine, cheapest first. A free Gemini or Groq key takes one minute.
+If your own model can listen to audio, transcribe it yourself instead: write every attempt (false starts and repeats
+included, split at pauses > 0.4 s) as `[{"start": s, "end": s, "text": "..."}]` and pass it with `--transcript`.
+
+Overrides: `RAWCUT_ENGINE=local|api|stt`, `RAWCUT_MODEL`, `RAWCUT_STT_MODEL`, `RAWCUT_LOCAL_MODEL`,
+`RAWCUT_LANG` (default `bn`, use `en` for English), `RAWCUT_PROMPT` (names to spell right). Keys go in env or `.env`.
+Never print a key.
 
 A weak model is the #1 cause of missing lines: if speech coverage drops below 88% or any window fails, `run` prints `TRANSCRIPT WEAK` and stops safely.
 
@@ -60,6 +70,12 @@ A weak model is the #1 cause of missing lines: if speech coverage drops below 88
 python skills/raw-cut/scripts/rawcut.py run "inputs/raw_audio/<raw>.mp3" "outputs/audio/clean_cuts/<slug>_clean.wav" "work/<slug>" --mode audio --also-mp3
 ```
 *(Works identically even if `<raw>` is an `.mp4` — `--mode audio` ignores the video track completely. Add `--denoise` if you want the cut taken from the denoised `clean.wav` instead of the untouched `source_audio.wav`.)*
+
+### With a Transcript File (No Key, No GPU)
+```powershell
+python skills/raw-cut/scripts/rawcut.py run "inputs/raw_audio/<raw>.mp3" "outputs/audio/clean_cuts/<slug>_clean.wav" "work/<slug>" --mode audio --transcript "inputs/raw_audio/<raw>.srt"
+```
+*(Cut points still come from the loudness envelope, so subtitle timing only has to be roughly right. Retakes are only detected if the transcript lists each attempt separately.)*
 
 ### Video Mode (Frame-Locked A/V)
 ```powershell
@@ -111,3 +127,19 @@ Report briefly to the user in their language: output path(s), final duration, fi
 6. **No clipped or leaking retakes.** Cut points settle into silence and never cross a dropped neighbour attempt's quietest dip (`lim_lo`/`lim_hi`).
 7. **No stutter clips.** Joins removing < 0.15 s or leaving clips < 0.35 s merge back when the gap is pure silence.
 8. **Dissolve joins (video).** 4-frame `xfade` + `acrossfade` when gap < 3 s, head jump < 12, and both sides silent; hard cut otherwise.
+
+## Memory: Record Fixes Without Being Asked
+
+- **Before you start**, read the rules that already apply. In an Agent Video Editor workspace
+  (`scripts/pipeline.py` exists): `python scripts/pipeline.py brief <slug>`, then follow
+  `projects/<slug>/BRIEF.md`. Anywhere else: the "Learned User Preferences" list in the project's `AGENTS.md`
+  or `CLAUDE.md`.
+- **Every time the user corrects something**, fix it and record it in the same turn. Never ask "should I
+  remember this?" and never wait to be told to.
+  - Workspace: `python scripts/pipeline.py learn "<rule>" --scope project:<slug>`. Use `global`,
+    `style:<id>` or `skill:raw-cut` instead when the user says "always" or "never". A fix the user already made
+    on another video is promoted to a wider scope automatically, so they never have to ask twice.
+  - Anywhere else: add `- <rule> (YYYY-MM-DD)` under a `Learned User Preferences` heading in the project's
+    `AGENTS.md` (create the heading if it is missing).
+- Write each rule as one sentence that says what to do, with the concrete value (`-16 LUFS`, `weight 800`,
+  `frame 0`), so the next video can be checked against it. Tell the user in one line: "Saved: ...".

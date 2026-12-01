@@ -1,17 +1,6 @@
 ---
 name: reels-motion-editor
-description: >-
-  Directs, designs, and builds studio-grade 9:16 vertical motion-graphics Shorts & Reels
-  (1080×1920 @ 30fps) synced millisecond-by-millisecond to narrated voiceovers in Remotion.
-  100% standalone, portable, and multi-style (non-locked): starts with Clean Light Studio
-  Minimal as Style #1 while letting new visual styles/directions plug in anytime. Automatically
-  asks the user for required assets (logos, channel screenshot, audio preference) and autonomously
-  fetches SVGs, generates visuals, or builds pure vector motion graphics if the user does not
-  provide them. Enforces pure floating motion graphics (zero SaaS card stacks, zero unnecessary
-  text, zero basic icons, GPU-smooth translate3d choreography, waveform-verified sync, rich
-  charts/graphs/3D visuals, and live Remotion Studio preview before rendering). Use whenever
-  the user asks to edit or create a 9:16 Reel, YouTube Short, TikTok, or narrated vertical
-  motion-graphics video ("reels edit", "shorts edit", "9:16 video", "রিলস বানাও", "শর্টস এডিট করো").
+description: "Build 9:16 vertical Reels, Shorts and TikToks (1080x1920) in Remotion from a narrated voice-over: picture-first motion graphics locked to the spoken words, minimal on-screen text, pluggable visual styles, and a Remotion Studio preview before any render. Bangla + English. Use for \"reels edit\", \"shorts edit\", \"9:16 video\", \"রিলস বানাও\", \"শর্টস এডিট করো\"."
 ---
 
 # Reels Motion Editor — Standalone Multi-Style 9:16 Motion Graphics Skill
@@ -55,7 +44,7 @@ Before planning or writing Remotion code, read these references inside this skil
    - If the recording contains long silences, pauses, false starts, or retakes, clean-cut it first (using an installed `raw-cut` audio-only tool if available, or `ffmpeg` loudness/silence trimming).
    - **CRITICAL — Audit the Clean Voiceover by Ear:** If you have audio-reading capability, listen directly to the clean audio (especially for Bangla or mixed-language speech) to guarantee **zero stumbled false starts** and **zero duplicate retakes** remain.
 2. **Transcribe & Lock Word Timings:**
-   - Produce an accurate sentence & word transcript (listen directly first when supported; otherwise use Whisper `medium`/`large-v3` with the right language code — never `tiny`/`base` for Bangla).
+   - Produce an accurate sentence & word transcript, best option first: listen directly if your model takes audio; else a speech-to-text key (`transcript_io.py stt`, free Groq tier is ideal on weak PCs) or Whisper `medium`/`large-v3` with the right language code (never `tiny`/`base` for Bangla); else ask the user for any timed subtitle file and convert it with `transcript_io.py import`. `transcript_io.py` ships in the `raw-cut` and `raw-clip-motion-editor` skills. Never invent timings.
    - Measure the **50 ms RMS audio envelope** (via Python `wave` + `numpy`) around every rapid list, punch word, or platform switch so visual hits land on the **exact millisecond** of the spoken syllable.
 3. **Identify Every Asset Implied by the Script:**
    - Scan the transcript for every brand, app, tool, website, social platform, creator channel, product, or real price mentioned.
@@ -110,3 +99,19 @@ Follow `references/intake-and-assets.md`:
      `npx remotion render src/index.ts <CompositionId> "<output>_9x16_1080p.mp4" --codec=h264 --crf=16 --pixel-format=yuv420p --image-format=png --audio-bitrate=320k --concurrency=5`
    - **4K Vertical UHD (`2160×3840`):** add `--scale=2 --concurrency=4`.
 3. Verify the final MP4 with `ffprobe` (resolution `1080×1920`, `30 fps`, clean H.264 + 48 kHz stereo AAC audio, exact duration) and deliver a concise summary with the output file path.
+
+## Memory: Record Fixes Without Being Asked
+
+- **Before you start**, read the rules that already apply. In an Agent Video Editor workspace
+  (`scripts/pipeline.py` exists): `python scripts/pipeline.py brief <slug>`, then follow
+  `projects/<slug>/BRIEF.md`. Anywhere else: the "Learned User Preferences" list in the project's `AGENTS.md`
+  or `CLAUDE.md`.
+- **Every time the user corrects something**, fix it and record it in the same turn. Never ask "should I
+  remember this?" and never wait to be told to.
+  - Workspace: `python scripts/pipeline.py learn "<rule>" --scope project:<slug>`. Use `global`,
+    `style:<id>` or `skill:reels-motion-editor` instead when the user says "always" or "never". A fix the user already made
+    on another video is promoted to a wider scope automatically, so they never have to ask twice.
+  - Anywhere else: add `- <rule> (YYYY-MM-DD)` under a `Learned User Preferences` heading in the project's
+    `AGENTS.md` (create the heading if it is missing).
+- Write each rule as one sentence that says what to do, with the concrete value (`-16 LUFS`, `weight 800`,
+  `frame 0`), so the next video can be checked against it. Tell the user in one line: "Saved: ...".

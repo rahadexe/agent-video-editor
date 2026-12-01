@@ -5,7 +5,7 @@ Dual-Mode (Video + Audio-Only):
   python rawcut.py doctor [--force]                                        # machine + API check (cached 30 days)
   python rawcut.py run        <src> <out> [W] [--mode auto|audio|video]    # full pipeline in one go
   python rawcut.py prep       <src> <work_dir> [--mode auto|audio|video]   # video: CFR master.mov | audio: lossless 48kHz WAV (0% video)
-  python rawcut.py transcribe <work_dir>                                   # every attempt, timed (audio LLM / local whisper)
+  python rawcut.py transcribe <work_dir> [--transcript FILE]               # every attempt, timed (engine below, or your file)
   python rawcut.py takes      <work_dir>                                   # group retakes, pick defaults (contact sheets only in video mode)
   python rawcut.py cut        <work_dir> <out> [--denoise] [--also-mp3]    # tight gaps; frame-locked video OR pure audio cut
   python rawcut.py verify     <work_dir> <out> [--quick]                   # A/V lip-sync (video) or pure audio QA + transcript check
@@ -14,18 +14,26 @@ Flags:
   --mode auto|audio|video   auto-detects from input/output extension & streams (default: auto)
   --audio-only / --audio    shorthand for --mode audio (never touches video, even on .mp4 inputs)
   --video                   shorthand for --mode video
+  --transcript FILE         skip the engine: use a timed .srt/.vtt/.json/.txt (from the agent's own listening,
+                            a subtitle export or any tool). Works with no API key and no GPU.
   --denoise                 in audio mode, cut from denoised clean.wav instead of raw source_audio.wav
   --also-mp3                in audio mode when outputting .wav, also export a companion .mp3
 
-Transcriber = any OpenAI-compatible /chat/completions endpoint whose model accepts input_audio
-(Gemini works best). Env (or a .env in cwd/parents or next to this script):
-  engine order: local faster-whisper if NVIDIA GPU -> free GEMINI_API_KEY -> RAWCUT_* (any OpenAI-compatible endpoint)
-  RAWCUT_ENGINE=local|api forces one; RAWCUT_MODEL, RAWCUT_LOCAL_MODEL, RAWCUT_LANG optional
+Transcription engines (doctor picks the best one this machine can actually run; RAWCUT_ENGINE forces one):
+  local  faster-whisper on an NVIDIA GPU (free, private)                       pip install faster-whisper
+  api    chat-audio model that hears retakes (best for Bangla)                 GEMINI_API_KEY (free) or RAWCUT_BASE_URL + RAWCUT_API_KEY
+  stt    Whisper-style /audio/transcriptions API with word times               GROQ_API_KEY (free tier), OPENAI_API_KEY,
+                                                                               or RAWCUT_STT_BASE_URL + RAWCUT_STT_API_KEY
+Keys are read from the environment or a .env in cwd/parent/skill folder. Optional: RAWCUT_MODEL, RAWCUT_STT_MODEL,
+RAWCUT_LOCAL_MODEL, RAWCUT_LANG (default bn; use en for English), RAWCUT_PROMPT (names to spell right, stt only).
 """
 import base64, difflib, json, os, re, shutil, subprocess, sys, tempfile, time, urllib.parse, urllib.request, wave
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import transcript_io as tio  # noqa: E402  (same folder; stdlib only)
 
 sys.stdout.reconfigure(encoding="utf-8")
 FPS = 30
@@ -105,11 +113,20 @@ def model():
     return "gemini-flash-latest"
 
 
+ENGINES = ("local", "api", "stt")
+
+
 def engine():
-    """'local' (faster-whisper on this PC) or 'api'. RAWCUT_ENGINE overrides; else doctor's choice."""
-    if os.environ.get("RAWCUT_ENGINE") in ("local", "api"):
+    """'local' (faster-whisper on this PC), 'api' (chat-audio model) or 'stt' (Whisper-style API).
+    RAWCUT_ENGINE overrides; else the doctor's choice."""
+    if os.environ.get("RAWCUT_ENGINE") in ENGINES:
         return os.environ["RAWCUT_ENGINE"]
-    return jload(DOCTOR).get("engine", "api") if os.path.exists(DOCTOR) else "api"
+    return (jload(DOCTOR).get("engine") or "api") if os.path.exists(DOCTOR) else "api"
+
+
+def lang():
+    """Speech language hint. Default Bangla (bn); set RAWCUT_LANG=en (or any ISO code) for others."""
+    return os.environ.get("RAWCUT_LANG", "bn") or None
 
 
 def _validate_api_url(url):
@@ -331,7 +348,7 @@ def transcribe_local(work):
     m = WhisperModel(local_model_name(gpu), device="cuda" if gpu else "cpu",
                      compute_type="float16" if gpu else "int8", cpu_threads=os.cpu_count() or 4)
     x, sr = read_wav(os.path.join(work, "a16.wav"))  # numpy in: avoids PyAV version clashes
-    segs, _ = m.transcribe(x, language=os.environ.get("RAWCUT_LANG", "bn") or None, word_timestamps=True,
+    segs, _ = m.transcribe(x, language=lang(), word_timestamps=True,
                            condition_on_previous_text=False, vad_filter=False, beam_size=5)
     words = [w for sg in segs for w in (sg.words or [])]
     out, cur = [], []
@@ -345,7 +362,16 @@ def transcribe_local(work):
              "complete": True, "voice": "main"} for c in out]
 
 
-def transcribe(work):
+def _attempts(segs):
+    """Normalized transcript segments -> rawcut attempts (one per phrase)."""
+    return [{"start": float(s["start"]), "end": float(s["end"]), "text": s["text"].strip(),
+             "complete": bool(s.get("complete", True)), "voice": s.get("voice", "main")}
+            for s in segs if s.get("text", "").strip()]
+
+
+def transcribe(work, source_file=None):
+    """Timed attempts -> phrases.json. source_file = an existing .srt/.vtt/.json/.txt transcript
+    (from the agent's own listening, a subtitle export or any tool) instead of running an engine."""
     meta = jload(os.path.join(work, "meta.json"))
     dur, clean = meta["duration"], os.path.join(work, "clean.wav")
     STEP, OV = 20.0, 4.0
@@ -363,9 +389,18 @@ def transcribe(work):
         print(f"  window {w[0]:6.1f}-{w[1]:6.1f}: {len(res)} phrases, {time.time() - t0:.0f}s", flush=True)
         return res
 
+    eng = "file" if source_file else engine()
+    label = {"local": "local", "file": f"file:{os.path.basename(source_file or '')}",
+             "stt": f"stt:{(tio.stt_config() or ('', '', 'none', ''))[2]}"}.get(eng, model())
     try:
-        if engine() == "local":
+        if eng == "file":
+            results = [_attempts(tio.load_any(source_file))]
+            wins = [(0.0, dur)]
+        elif eng == "local":
             results = [transcribe_local(work)]
+            wins = [(0.0, dur)]
+        elif eng == "stt":
+            results = [_attempts(tio.stt_transcribe(clean, lang=lang(), prompt=os.environ.get("RAWCUT_PROMPT")))]
             wins = [(0.0, dur)]
         else:
             with ThreadPoolExecutor(min(16, len(wins))) as ex:
@@ -414,13 +449,13 @@ def transcribe(work):
         cov[max(0, int(p["start"] * 100) - 30):int(p["end"] * 100) + 30] = True
     miss = float((clear & ~cov).sum() / max(1, clear.sum()))
     failed = sum(1 for r in results if not r)
-    jsave({"uncovered_speech": round(miss, 3), "failed_windows": failed, "model": model() if engine() == "api" else "local"},
+    jsave({"uncovered_speech": round(miss, 3), "failed_windows": failed, "model": label},
           os.path.join(work, "transcribe_quality.json"))
     print(f"transcript covers {100 * (1 - miss):.0f}% of clear speech, {failed} empty windows")
     if miss > 0.12 or failed:
-        print("!! TRANSCRIPT WEAK: the model missed speech. Cutting now would drop lines. Tell the user: "
-              "use a stronger audio model / check API key & quota (rawcut.py doctor --force), then delete "
-              "W/windows and re-run transcribe.")
+        print("!! TRANSCRIPT WEAK: the transcript misses clear speech. Cutting now would drop lines. Tell the "
+              "user: use a stronger engine / check API key & quota (rawcut.py doctor --force) or give a better "
+              "transcript file, then delete W/windows + W/phrases.json and re-run transcribe.")
     for p in phrases:
         tag = "BG " if p["background"] else ("   " if p["complete"] else "~  ")
         print(f"[{p['id']:03d}] {tag}{p['start']:7.2f}-{p['end']:7.2f} {p['db']:6.1f}dB  {p['text']}")
@@ -780,7 +815,8 @@ def cut(work, out, denoise=False, also_mp3=False):
         t += d
     fc.append("".join(f"[{g['v']}][{g['a']}]" for g in groups) + f"concat=n={len(groups)}:v=1:a=1[v][a]")
     script = os.path.join(work, "cut_filter.txt")
-    open(script, "w").write(";\n".join(fc))
+    with open(script, "w", encoding="utf-8") as fh:
+        fh.write(";\n".join(fc))
     fopt = ["-/filter_complex", script] if ffmpeg_major() >= 7 else ["-filter_complex_script", script]
     ff("-i", master, *fopt, "-map", "[v]", "-map", "[a]",
        "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(FPS),
@@ -888,7 +924,9 @@ def doctor(force=False, quiet=False):
     """Check this machine + the transcription API once; cache the verdict for 30 days.
     Re-runs automatically if the model / endpoint changed or the last check FAILed."""
     base, key, _ = api()
-    sig = {"model": model(), "base": base or "", "engine_env": os.environ.get("RAWCUT_ENGINE", "")}
+    stt = tio.stt_config()
+    sig = {"model": model(), "base": base or "", "engine_env": os.environ.get("RAWCUT_ENGINE", ""),
+           "stt": [stt[0], stt[2]] if stt else None}
     if not force and os.path.exists(DOCTOR):
         d = jload(DOCTOR)
         if d.get("sig") == sig and d["status"] != "FAIL" and time.time() - d["time"] < 30 * 86400:
@@ -898,7 +936,6 @@ def doctor(force=False, quiet=False):
                     print("  -", m)
             return d
     notes, fail, warn, info = [], False, False, {}
-    import shutil
     # tools
     for tool in ("ffmpeg", "ffprobe"):
         if not shutil.which(tool):
@@ -907,7 +944,9 @@ def doctor(force=False, quiet=False):
     try:
         import PIL  # noqa: F401
     except ImportError:
-        notes.append("FAIL Pillow missing -> pip install pillow numpy"); fail = True
+        notes.append("WARN Pillow missing (needed only for video-mode contact sheets) -> pip install pillow")
+        warn = True
+    info["tools_ok"] = not fail
     if not fail:
         info["ffmpeg"] = ffmpeg_major()
         if info["ffmpeg"] < 6:
@@ -966,7 +1005,23 @@ def doctor(force=False, quiet=False):
             m_ = str(ex)
             api_note = ("API key rejected / quota used up" if any(c in m_ for c in ("401", "403", "429"))
                         else "API unreachable / timing out") + f" ({m_[:60]})"
-    forced = os.environ.get("RAWCUT_ENGINE")
+    stt_ok, stt_note = False, None
+    if stt:
+        try:  # 1 s tone: proves the key + endpoint work (returned text may be empty, that is fine)
+            tmp = tempfile.mkdtemp()
+            try:
+                mp3 = os.path.join(tmp, "t.mp3")
+                ff("-f", "lavfi", "-i", "sine=f=440:d=1", "-ac", "1", "-b:a", "48k", mp3)
+                tio._stt_request(stt, mp3, None, None, timeout=60)
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
+            stt_ok = True
+        except Exception as ex:
+            m_ = str(ex)
+            stt_note = ("STT key rejected / quota used up" if any(c in m_ for c in ("401", "403", "429"))
+                        else "STT endpoint unreachable") + f" ({m_[:60]})"
+    forced = os.environ.get("RAWCUT_ENGINE") or None
+    strong_cpu = info["cpus"] >= 8 and info["ram_gb"] >= 12
     if forced == "local" or (not forced and has_fw and gpu):
         eng = "local"
         notes.append(f"OK engine: LOCAL faster-whisper '{local_model_name(gpu)}' on {'GPU' if gpu else 'CPU'} (free, private)")
@@ -975,29 +1030,43 @@ def doctor(force=False, quiet=False):
         else:
             notes.append("NOTE whisper merges retakes and is weaker on Bangla than Gemini: if the REVIEW groups look "
                          "wrong, set RAWCUT_ENGINE=api")
-    elif api_ok:
+    elif forced in (None, "api") and api_ok:
         eng = "api"
-        tier = api()[2]
-        notes.append(f"OK engine: API {tier} - model {model()}")
+        notes.append(f"OK engine: API {api()[2]} - model {model()} (understands retakes)")
         if not gpu:
             notes.append("NOTE no NVIDIA GPU here, so local transcription would be too slow/weak -> using the API")
-    elif has_fw:
+    elif forced in (None, "stt") and stt_ok:
+        eng = "stt"
+        notes.append(f"OK engine: STT API {stt[3]} - model {stt[2]} (precise word times)")
+        notes.append("NOTE Whisper-style STT can merge a retake into one line; check the REVIEW groups. "
+                     "A free GEMINI_API_KEY catches retakes better.")
+    elif has_fw and not forced:
         eng = "local"
-        notes.append(f"WARN no working API ({api_note or 'no key set'}) -> falling back to LOCAL whisper on "
-                     f"{'GPU' if gpu else 'CPU'}; {'slow and ' if not gpu else ''}weaker on Bangla. Better: get a FREE "
-                     "Gemini key at aistudio.google.com and set GEMINI_API_KEY")
+        notes.append(f"WARN no working API ({api_note or stt_note or 'no key set'}) -> falling back to LOCAL whisper on "
+                     f"{'GPU' if gpu else 'CPU'}; {'slow and ' if not gpu else ''}weaker on Bangla. Better: a FREE "
+                     "GEMINI_API_KEY (aistudio.google.com) or GROQ_API_KEY (console.groq.com)")
         warn = True
     else:
         eng = None
         fail = True
-        notes.append("FAIL no transcription engine. Options, cheapest first: (1) NVIDIA GPU + `pip install "
-                     "faster-whisper` (local, free); (2) FREE Gemini key from aistudio.google.com -> GEMINI_API_KEY; "
-                     "(3) any OpenAI-compatible router/paid key -> RAWCUT_BASE_URL + RAWCUT_API_KEY (+ RAWCUT_MODEL)"
-                     + (f". API problem: {api_note}" if api_note else ""))
+        hw = "NVIDIA GPU PC" if gpu else ("strong CPU-only PC" if strong_cpu else "weak CPU-only PC")
+        opts = []
+        if gpu or strong_cpu:
+            opts.append("`pip install faster-whisper` (local, free, private" + ("" if gpu else "; slow on CPU") + ")")
+        opts += ["FREE Gemini key from aistudio.google.com -> GEMINI_API_KEY (best: hears retakes, strong Bangla)",
+                 "FREE Groq key from console.groq.com -> GROQ_API_KEY (Whisper large-v3, fast word times)",
+                 "OPENAI_API_KEY (paid Whisper) or any OpenAI-compatible endpoint -> RAWCUT_STT_BASE_URL + "
+                 "RAWCUT_STT_API_KEY (speech-to-text) or RAWCUT_BASE_URL + RAWCUT_API_KEY (chat-audio)",
+                 "no key at all: give a timed transcript (.srt/.vtt/.json/timestamped .txt) and run "
+                 "`rawcut.py run <src> <out> --transcript <file>`; an agent that can hear audio can write one"]
+        notes.append(f"FAIL no transcription engine on this {hw}. Options, best first: "
+                     + "; ".join(f"({n + 1}) {o}" for n, o in enumerate(opts))
+                     + (f". API problem: {api_note}" if api_note else "")
+                     + (f". STT problem: {stt_note}" if stt_note else ""))
     info["engine"] = eng
     if not fail:
         enc = info.get("encode_x_realtime", 1)
-        tr = (60 * 4 if not gpu else 30) if eng == "local" else 25  # transcription seconds per raw minute
+        tr = (60 * 4 if not gpu else 30) if eng == "local" else (8 if eng == "stt" else 25)  # s per raw minute
         sec = 60 / (enc / 3) + tr + 10  # real phone footage encodes ~3x slower than the test pattern
         info["est_min_per_raw_min"] = round(sec / 60, 1)
         notes.append(f"OK estimate ~{info['est_min_per_raw_min']} min of work per 1 min of raw video "
@@ -1014,9 +1083,12 @@ def doctor(force=False, quiet=False):
 
 
 # ---------------------------------------------------------------- run (one command)
-def run(src, out, work=None, mode="auto", denoise=False, also_mp3=False, quick=False):
+def run(src, out, work=None, mode="auto", denoise=False, also_mp3=False, quick=False, transcript=None):
     d = doctor(quiet=True)
-    if d["status"] == "FAIL":
+    tools_ok = d.get("info", {}).get("tools_ok", d["status"] != "FAIL")
+    if d["status"] == "FAIL" and not (transcript and tools_ok):
+        for m in d["notes"]:
+            print("  -", m)
         sys.exit(2)
     actual_mode = resolve_mode(src, out, mode)
     work = work or os.path.join(os.path.dirname(os.path.abspath(out)), ".work",
@@ -1033,8 +1105,8 @@ def run(src, out, work=None, mode="auto", denoise=False, also_mp3=False, quick=F
     if need_prep:
         prep(src, work, mode=actual_mode, out=out)
     print(f"[prep done {time.time() - t0:.0f}s]", flush=True)
-    if not os.path.exists(os.path.join(work, "phrases.json")):
-        transcribe(work)
+    if transcript or not os.path.exists(os.path.join(work, "phrases.json")):
+        transcribe(work, source_file=transcript)
     qf = os.path.join(work, "transcribe_quality.json")
     q = jload(qf) if os.path.exists(qf) else {}
     if q.get("uncovered_speech", 0) > 0.12 or q.get("failed_windows"):
@@ -1043,7 +1115,10 @@ def run(src, out, work=None, mode="auto", denoise=False, also_mp3=False, quick=F
     if not os.path.exists(os.path.join(work, "keep.json")):  # never overwrite an agent's edited choice
         takes(work)
     cut(work, out, denoise=denoise, also_mp3=also_mp3)
-    verify(work, out, quick=quick)
+    no_engine = not d.get("engine")
+    if no_engine and not quick:
+        print("[no transcription engine: skipping the transcript re-check of the output; listen to it once]")
+    verify(work, out, quick=quick or no_engine)
     tk = jload(os.path.join(work, "takes.json"))
     multi = [g for g in tk if len(g["takes"]) > 1]
     if actual_mode == "audio":
@@ -1060,10 +1135,14 @@ def run(src, out, work=None, mode="auto", denoise=False, also_mp3=False, quick=F
 
 
 def _parse_cli(argv):
-    pos, mode, flags = [], "auto", set()
+    pos, mode, flags, opts = [], "auto", set(), {}
     i = 0
     while i < len(argv):
         a = argv[i]
+        if a == "--transcript" and i + 1 < len(argv):
+            opts["transcript"] = argv[i + 1]; i += 2; continue
+        if a.startswith("--transcript="):
+            opts["transcript"] = a.split("=", 1)[1]; i += 1; continue
         if a == "--mode" and i + 1 < len(argv):
             mode = argv[i + 1]; i += 2; continue
         if a.startswith("--mode="):
@@ -1075,20 +1154,21 @@ def _parse_cli(argv):
         if a.startswith("--"):
             flags.add(a); i += 1; continue
         pos.append(a); i += 1
-    return pos, mode, flags
+    return pos, mode, flags, opts
 
 
 if __name__ == "__main__":
-    pos, mode, flags = _parse_cli(sys.argv[1:])
+    pos, mode, flags, opts = _parse_cli(sys.argv[1:])
     if not pos or pos[0] in ("help", "-h"):
         print(__doc__)
         sys.exit(0)
     cmd = pos[0]
     {"doctor": lambda: doctor(force="--force" in flags),
      "run": lambda: run(pos[1], pos[2], pos[3] if len(pos) > 3 else None, mode=mode,
-                        denoise="--denoise" in flags, also_mp3="--also-mp3" in flags, quick="--quick" in flags),
+                        denoise="--denoise" in flags, also_mp3="--also-mp3" in flags, quick="--quick" in flags,
+                        transcript=opts.get("transcript")),
      "prep": lambda: prep(pos[1], pos[2], mode=mode),
-     "transcribe": lambda: transcribe(pos[1]),
+     "transcribe": lambda: transcribe(pos[1], source_file=opts.get("transcript")),
      "takes": lambda: takes(pos[1]),
      "cut": lambda: cut(pos[1], pos[2], denoise="--denoise" in flags, also_mp3="--also-mp3" in flags),
      "verify": lambda: verify(pos[1], pos[2], quick="--quick" in flags)}[cmd]()

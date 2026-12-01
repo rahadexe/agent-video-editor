@@ -23,7 +23,7 @@ CUES = [
 
 
 def load_words(path):
-    j = json.load(open(path))
+    j = json.load(open(path, encoding="utf-8-sig"))
     if isinstance(j, dict) and "segments" in j:
         j = [w for s in j["segments"] for w in s.get("words", [])]
     out = []
@@ -61,7 +61,7 @@ def main():
     ap.add_argument("--outro", type=float, default=12.0)
     a = ap.parse_args()
 
-    act = json.load(open(a.activity))
+    act = json.load(open(a.activity, encoding="utf-8-sig"))
     words = load_words(a.transcript)
     dur = act["duration"]
 
@@ -113,7 +113,7 @@ def main():
     edl = {"width": 1920, "height": 1080, "fps": 30, "duration": dur, "segments": segs,
            "notes": {"mg_share_of_runtime": round(mg_time / dur, 3),
                      "status": "DRAFT - agent must review with references/segmentation.md"}}
-    json.dump(edl, open(a.out, "w"), ensure_ascii=False, indent=2)
+    json.dump(edl, open(a.out, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
     print(f"{len(segs)} segments, {len(cues)} cue words, MG share {mg_time / dur:.0%} -> {a.out}")
 
 

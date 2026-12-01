@@ -19,7 +19,7 @@ FOREIGN = re.compile(r"[\u0900-\u0963\u0966-\u097F\u0600-\u06FF\u0400-\u04FF\u4E
 
 
 def load(path):
-    j = json.load(open(path))
+    j = json.load(open(path, encoding="utf-8-sig"))
     segs = j["segments"] if isinstance(j, dict) and "segments" in j else None
     if segs is not None:
         words = [w for s in segs for w in s.get("words", [])]
@@ -119,7 +119,7 @@ def main():
            "wrong_script_share": round(fr, 3), "latin_word_share": round(latin_only, 3),
            "repetition_loops": loops, "reasons": reasons}
     if a.out:
-        json.dump(rep, open(a.out, "w"), ensure_ascii=False, indent=2)
+        json.dump(rep, open(a.out, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
     print(json.dumps(rep, ensure_ascii=False, indent=2))
     sys.exit(0 if verdict == "OK" else 2)
 

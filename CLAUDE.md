@@ -1,8 +1,12 @@
 # CLAUDE.md: Agent Video Editor
 
-Read [`AGENTS.md`](AGENTS.md) and [`docs/AGENT_GUIDE.md`](docs/AGENT_GUIDE.md) first for the complete autonomous workflow, 4-tier transcription and SRT fallback, and self-improvement rules.
+Read [`AGENTS.md`](AGENTS.md) first: it holds every operating rule. First-run onboarding is in
+[`docs/AGENT_GUIDE.md`](docs/AGENT_GUIDE.md).
 
-- On first setup, run `python scripts/setup_doctor.py` and report machine readiness honestly before installing heavy tools.
-- On existing workspaces, start with `python scripts/pipeline.py status`.
-- Available standalone skills live in `skills/`: `raw-cut`, `raw-clip-motion-editor`, `reels-motion-editor`, `digital-product-ad-editor`, and `cartesia-bangla-voice`.
-- Always launch Remotion Studio (`cd engine && npm run studio`) or review QA spot stills before running a final 1080p or 4K MP4 render.
+- First setup: `python scripts/setup_doctor.py --agent-hears yes|no` and report the result honestly.
+- Every task: `python scripts/pipeline.py status`, then `python scripts/pipeline.py brief <slug>` and follow it.
+- When the user corrects something: apply it and, without being asked, `learn "<rule>" --scope project:<slug>`
+  (or `global`, `style:<id>`, `skill:<name>` when they say "always"). Repeated fixes promote themselves.
+- "This one is final" -> `finalize <slug> --recipe <id>`. "Next one like that" -> `new-project <slug> --like <id>`
+  (add `--exact` for "exactly the same"). Full table: AGENTS.md, rule 4.
+- Preview in Remotion Studio or QA stills before any full render.

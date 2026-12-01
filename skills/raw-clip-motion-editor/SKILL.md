@@ -1,7 +1,7 @@
 ---
 name: raw-clip-motion-editor
-description: Edits a narrated screen-recording ("raw clip") tutorial into a polished video by deciding, on its own, where to keep the raw footage and where to switch to motion graphics. Transcribes the voice (its own transcription first, Whisper as a fallback, with an honest quality check), measures on-screen activity, then builds an edit decision list (intro/outro motion graphics, motion-graphics explainers wherever the screen sits still while the creator talks, smooth zooms, arrows and click highlights on the raw footage) and renders it with Remotion + ffmpeg. Handles Bangla and mixed Bangla-English voice. Asks the user for logos, assets, font and colour choices first. Use this skill whenever the user wants to edit, polish, or add motion graphics, zooms, captions, arrows or an intro/outro to a screen recording, tutorial, or voice-over video, even if they never say "motion graphics" or "skill".
-compatibility: Needs Node.js 18+, ffmpeg/ffprobe, Python 3 with numpy, a Whisper implementation (faster-whisper or whisper.cpp) as a fallback transcriber and Remotion (npx create-video). Network access is needed once for installs and Google Fonts.
+description: "Edit a narrated 16:9 screen recording or voice-over into a polished tutorial: transcribes the voice, measures on-screen activity, and decides where to keep the raw footage and where to switch to Remotion motion graphics (smooth zooms, arrows, click highlights, explainer scenes, intro/outro). Bangla + English. Use when the user wants to edit, polish or add motion graphics, zooms, arrows or captions to a screen recording, tutorial or voice-over, even if they never say \"motion graphics\"."
+compatibility: "Node.js 18+, ffmpeg/ffprobe, Python 3.10+ with numpy, Remotion. Transcription: the agent's own audio input, faster-whisper, a free Gemini or Groq key, or any timed transcript file."
 ---
 
 # Raw Clip Motion Editor
@@ -32,15 +32,16 @@ If the creator says "you decide", use the defaults in `references/style-system.m
 
 ### 2. Set up the environment
 
-Check for node, ffmpeg, python3 and a Whisper install. Install what is missing (ask permission if the host requires it). If working inside the full `agent-video-editor` pipeline, use the pre-configured Remotion engine in `./engine/` (create new project modules inside `engine/src/projects/<slug>/` and active media inside `engine/public/media/<slug>/`; see `AGENTS.md`). If installed standalone as a skill, scaffold a fresh Remotion workspace with `npx create-video@latest --blank`. Remotion renders Bangla correctly because it uses Chrome, but the font must be loaded explicitly, see `references/bangla.md`.
+Check for node, ffmpeg and python3 (inside the full pipeline, `python scripts/setup_doctor.py` reports all of this plus the best transcription option for this machine). Install what is missing (ask permission if the host requires it). If working inside the full `agent-video-editor` pipeline, use the pre-configured Remotion engine in `./engine/` (create new project modules inside `engine/src/projects/<slug>/` and active media inside `engine/public/media/<slug>/`; see `AGENTS.md`). If installed standalone as a skill, scaffold a fresh Remotion workspace with `npx create-video@latest --blank`. Remotion renders Bangla correctly because it uses Chrome, but the font must be loaded explicitly, see `references/bangla.md`.
 
-### 3. Transcribe (own transcription first, Whisper second)
+### 3. Transcribe (best option this machine and agent can actually use)
 
 Read `references/transcription.md` and follow its order:
 
-1. **Try to transcribe the voice yourself.** Extract the audio and, if you can take audio or have a speech tool, produce sentence-level text with times, then `python scripts/align_words.py sentences.json --out transcript.json` for word times.
-2. **If you cannot, use Whisper** (language `bn`, word timestamps, VAD on, the largest model the device can run; never `tiny` or `base` for Bangla).
-3. **Always run the quality check:** `python scripts/check_transcript.py transcript.json --duration <seconds>`. If it says WARN or BAD, retry with a better setup once. If it is still weak, **tell the creator plainly** (method, model, CPU or GPU, and the failing numbers such as "21% wrong script") and offer the options in `transcription.md`. Do not carry on silently with a bad transcript.
+1. **Transcribe the voice yourself** if your model accepts audio: sentence-level text with times, then `python scripts/align_words.py sentences.json --out transcript.json` for word times.
+2. **Otherwise use the first one that works:** a free `GROQ_API_KEY` or any key set for `scripts/transcript_io.py stt voice.wav --out transcript.json --lang bn` (fast, precise word times, fine on a weak PC); local Whisper on a GPU or strong CPU (language `bn`, word timestamps, never `tiny`/`base` for Bangla).
+3. **No key, weak PC, and you cannot hear audio:** say so plainly and ask for a free Groq or Gemini key, or any timed transcript file (`.srt`, `.vtt`, `.json`, timestamped `.txt`), then `python scripts/transcript_io.py import subs.srt --out transcript.json`. Never invent timings.
+4. **Always run the quality check:** `python scripts/check_transcript.py transcript.json --duration <seconds>`. If it says WARN or BAD, retry with a better setup once. If it is still weak, **tell the creator plainly** (method, model, CPU or GPU, and the failing numbers such as "21% wrong script") and offer the options in `transcription.md`. Do not carry on silently with a bad transcript.
 
 Then read the transcript yourself and:
 
@@ -125,3 +126,19 @@ Always verify with a live preview or short preview + spot stills before committi
 - **Raw footage is the product.** Interrupt the real screen only when the screen sits still or has nothing to show—and always transition smoothly (`12-frame` overlap) between `MG` and `RAW`.
 - **Graphics follow the voice word by word.** Verify rapid cues against the real audio waveform so every visual lands right on the spoken word.
 - **Re-runnable.** Everything flows from transcript, activity and `edl.json`, so any timing or visual tweak is a clean, surgical re-render.
+
+## Memory: Record Fixes Without Being Asked
+
+- **Before you start**, read the rules that already apply. In an Agent Video Editor workspace
+  (`scripts/pipeline.py` exists): `python scripts/pipeline.py brief <slug>`, then follow
+  `projects/<slug>/BRIEF.md`. Anywhere else: the "Learned User Preferences" list in the project's `AGENTS.md`
+  or `CLAUDE.md`.
+- **Every time the user corrects something**, fix it and record it in the same turn. Never ask "should I
+  remember this?" and never wait to be told to.
+  - Workspace: `python scripts/pipeline.py learn "<rule>" --scope project:<slug>`. Use `global`,
+    `style:<id>` or `skill:raw-clip-motion-editor` instead when the user says "always" or "never". A fix the user already made
+    on another video is promoted to a wider scope automatically, so they never have to ask twice.
+  - Anywhere else: add `- <rule> (YYYY-MM-DD)` under a `Learned User Preferences` heading in the project's
+    `AGENTS.md` (create the heading if it is missing).
+- Write each rule as one sentence that says what to do, with the concrete value (`-16 LUFS`, `weight 800`,
+  `frame 0`), so the next video can be checked against it. Tell the user in one line: "Saved: ...".

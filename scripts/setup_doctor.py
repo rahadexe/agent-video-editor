@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
 """
-setup_doctor.py: Cross-platform hardware and environment diagnostic for Agent Video Editor.
+setup_doctor.py: first-run check for Agent Video Editor.
 
-Inspects installed tools (Python, FFmpeg, FFprobe, Node.js, npm, Chrome),
-hardware capabilities (CPU cores, RAM, NVIDIA GPU / CUDA), Python packages,
-and API key presence (NEVER prints or stores any secret characters).
+Answers three questions for the user and their AI agent, honestly:
+  1. Is this machine ready?        tools, versions, CPU/RAM/GPU, engine install
+  2. How will speech get timed?    a ranked transcription plan for THIS machine
+                                   and THIS agent (can the agent's model hear audio?)
+  3. What exactly do I do next?    copy-paste commands, nothing more
 
-Gives both the user and the AI agent a plain, honest status report for:
-  1. Motion Graphics / Reels / Ads Only
-  2. Full Raw Cut + Motion Graphics (4-Tier Transcription and SRT Fallback)
+Key values are never printed or stored; only "set / not set" is reported.
 
 Usage:
-  python scripts/setup_doctor.py
-  python scripts/setup_doctor.py --json
+  python scripts/setup_doctor.py                         # human report
+  python scripts/setup_doctor.py --agent-hears no        # agent says its model cannot take audio
+  python scripts/setup_doctor.py --json                  # machine-readable for agents
 """
 from __future__ import annotations
 
@@ -31,27 +32,25 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "skills" / "raw-cut" / "scripts"))
+import transcript_io as tio  # noqa: E402
+
+MIN_PYTHON = (3, 10)
+MIN_NODE = 18
+MIN_FFMPEG = 6
 
 
+# ----------------------------------------------------------------------------- probes
 def get_ram_gb() -> float:
     try:
         if sys.platform == "win32":
             class MEMORYSTATUSEX(ctypes.Structure):
-                _fields_ = [
-                    ("dwLength", ctypes.c_ulong),
-                    ("dwMemoryLoad", ctypes.c_ulong),
-                    ("ullTotalPhys", ctypes.c_ulonglong),
-                    ("ullAvailPhys", ctypes.c_ulonglong),
-                    ("ullTotalPageFile", ctypes.c_ulonglong),
-                    ("ullAvailPageFile", ctypes.c_ulonglong),
-                    ("ullTotalVirtual", ctypes.c_ulonglong),
-                    ("ullAvailVirtual", ctypes.c_ulonglong),
-                    ("sullAvailExtendedVirtual", ctypes.c_ulonglong),
-                ]
+                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong)] + [
+                    (n, ctypes.c_ulonglong) for n in ("total", "avail", "tpf", "apf", "tv", "av", "aev")]
             stat = MEMORYSTATUSEX()
             stat.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
             ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat))
-            return round(stat.ullTotalPhys / (1024 ** 3), 1)
+            return round(stat.total / (1024 ** 3), 1)
         if sys.platform == "darwin":
             out = subprocess.check_output(["sysctl", "-n", "hw.memsize"], timeout=5).decode().strip()
             return round(int(out) / (1024 ** 3), 1)
@@ -64,200 +63,237 @@ def get_ram_gb() -> float:
     return 0.0
 
 
-def detect_nvidia_gpu() -> tuple[bool, str]:
-    try:
-        import torch  # type: ignore
-        if torch.cuda.is_available():
-            return True, f"NVIDIA CUDA GPU ({torch.cuda.get_device_name(0)})"
-    except Exception:
-        pass
-
-    try:
-        import ctranslate2  # type: ignore
-        if ctranslate2.get_supported_compute_types("cuda"):
-            return True, "NVIDIA CUDA GPU (ctranslate2)"
-    except Exception:
-        pass
-
+def detect_gpu() -> tuple[str, str]:
+    """('nvidia'|'apple'|'none', detail)."""
     if shutil.which("nvidia-smi"):
         try:
-            out = subprocess.check_output(
-                ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"],
-                stderr=subprocess.DEVNULL,
-                timeout=5,
-            ).decode("utf-8", errors="ignore").strip()
+            out = subprocess.check_output(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"],
+                                          stderr=subprocess.DEVNULL, timeout=5).decode("utf-8", "ignore").strip()
             if out:
-                return True, f"NVIDIA GPU ({out.splitlines()[0]})"
+                return "nvidia", out.splitlines()[0]
         except Exception:
             pass
-
-    return False, "No NVIDIA CUDA GPU detected (CPU only)"
-
-
-def check_cmd_version(cmd: list[str]) -> tuple[bool, str]:
-    resolved = shutil.which(cmd[0])
-    if not resolved:
-        return False, "not found on PATH"
     try:
-        out = subprocess.check_output([resolved, *cmd[1:]], stderr=subprocess.STDOUT, timeout=8).decode("utf-8", errors="ignore")
+        import ctranslate2  # type: ignore
+        if ctranslate2.get_cuda_device_count() > 0:
+            return "nvidia", "CUDA device (ctranslate2)"
+    except Exception:
+        pass
+    if sys.platform == "darwin" and platform.machine() == "arm64":
+        return "apple", "Apple Silicon (fast CPU; faster-whisper runs on CPU here)"
+    return "none", "no NVIDIA GPU (CPU only)"
+
+
+def tool_version(cmd: list[str]) -> tuple[bool, str, int]:
+    path = shutil.which(cmd[0])
+    if not path:
+        return False, "not found on PATH", 0
+    try:
+        out = subprocess.check_output([path, *cmd[1:]], stderr=subprocess.STDOUT, timeout=10).decode("utf-8", "ignore")
         first = out.strip().splitlines()[0] if out.strip() else "installed"
-        return True, first
     except Exception as exc:
-        return True, f"found (version check failed: {exc})"
+        return True, f"found (version check failed: {exc})", 0
+    m = re.search(r"(\d+)\.", first.replace("ffmpeg version n", "ffmpeg version ")) or re.search(r"(\d+)", first)
+    return True, first, int(m.group(1)) if m else 0
 
 
-def check_python_pkg(mod: str) -> bool:
+def has_module(name: str) -> bool:
     try:
-        __import__(mod)
+        __import__(name)
         return True
-    except ImportError:
+    except Exception:
         return False
 
 
-def load_dotenv_presence() -> dict[str, bool]:
-    """Check whether API keys exist in env or local .env without ever exposing their values."""
-    keys = {"GEMINI_API_KEY": False, "RAWCUT_API_KEY": False}
-    for k in list(keys):
-        if os.environ.get(k, "").strip():
-            keys[k] = True
-    if os.environ.get("GOOGLE_API_KEY", "").strip():
-        keys["GEMINI_API_KEY"] = True
-
-    env_path = ROOT / ".env"
-    if env_path.is_file():
-        with open(env_path, encoding="utf-8") as fh:
-            for line in fh:
-                s = line.strip()
-                if not s or s.startswith("#") or "=" not in s:
-                    continue
-                k, v = s.split("=", 1)
-                k = k.strip()
-                v = v.strip().strip('"').strip("'")
-                if k in ("GEMINI_API_KEY", "GOOGLE_API_KEY") and v:
-                    keys["GEMINI_API_KEY"] = True
-                if k == "RAWCUT_API_KEY" and v:
-                    keys["RAWCUT_API_KEY"] = True
-    return keys
-
-
-def collect_report() -> dict:
-    ff_ok, ff_ver = check_cmd_version(["ffmpeg", "-version"])
-    fp_ok, _ = check_cmd_version(["ffprobe", "-version"])
-    node_ok, node_ver = check_cmd_version(["node", "-v"])
-    npm_ok, npm_ver = check_cmd_version(["npm", "-v"])
-    gpu_ok, gpu_desc = detect_nvidia_gpu()
-
-    ff_major = 0
-    m = re.search(r"ffmpeg version n?(\d+)", ff_ver)
-    if m:
-        ff_major = int(m.group(1))
-
-    pkgs = {
-        "numpy": check_python_pkg("numpy"),
-        "Pillow": check_python_pkg("PIL"),
-        "faster_whisper": check_python_pkg("faster_whisper"),
-    }
-    api_presence = load_dotenv_presence()
-    engine_ready = (ROOT / "engine" / "node_modules").is_dir()
-
-    cpu_cores = os.cpu_count() or 0
-    ram_gb = get_ram_gb()
-    strong_cpu = cpu_cores >= 8 and ram_gb >= 15.0
-
-    if gpu_ok and pkgs["faster_whisper"]:
-        rec_rawcut = (
-            "Multimodal agents with native audio can transcribe directly (zero extra setup). "
-            "Local faster-whisper on NVIDIA GPU is also ready (free, offline), or use Gemini API / any timed transcript file (.srt, .vtt, .json, .txt)."
-        )
-    elif api_presence["GEMINI_API_KEY"] or api_presence["RAWCUT_API_KEY"]:
-        rec_rawcut = (
-            "Multimodal agents with native audio work directly, and an API transcription key is also detected. "
-            "Any timed transcript file (.srt, .vtt, .json, .txt) is also supported."
-        )
-    elif gpu_ok:
-        rec_rawcut = (
-            "Tier 1: if your running AI agent natively understands audio (such as Antigravity or a multimodal Gemini model), transcribe directly with zero extra setup. "
-            "Tier 2: NVIDIA GPU detected, so pip install faster-whisper runs fast locally for text-only agents. "
-            "Tier 3: set a free GEMINI_API_KEY in .env. "
-            "Tier 4: if nothing else works, provide any timed transcript file (.srt, .vtt, .json, or timestamped .txt) or an API key."
-        )
-    elif strong_cpu:
-        rec_rawcut = (
-            "Tier 1: if your running AI agent natively understands audio (such as Antigravity or a multimodal Gemini model), transcribe directly with zero Whisper and zero API key. "
-            "Tier 2: no NVIDIA GPU detected, but your CPU/RAM is strong enough that faster-whisper works reasonably on short clips (slower on long videos or Bangla). "
-            "Tier 3: set a free GEMINI_API_KEY in .env for fast multilingual accuracy. "
-            "Tier 4: if neither your model nor local tools can transcribe, provide any timed transcript file (.srt, .vtt, .json, or timestamped .txt) or a free API key."
-        )
+# ----------------------------------------------------------------------------- plan
+def transcription_plan(hw: str, strong_cpu: bool, has_fw: bool, keys: dict, agent_hears: str) -> list[dict]:
+    """Ranked options. status: ready | install | key | ask"""
+    plan = []
+    if agent_hears != "no":
+        plan.append({
+            "id": "agent", "status": "ready" if agent_hears == "yes" else "ask",
+            "what": "Your agent's own model listens to the audio and writes a timed transcript",
+            "how": "Agent writes sentences.json / .srt, then: rawcut.py run <src> <out> --transcript <file>",
+            "cost": "free", "note": "Only if the agent's model really accepts audio input (e.g. Gemini-based agents).",
+        })
+    if hw == "nvidia":
+        plan.append({"id": "local_gpu", "status": "ready" if has_fw else "install",
+                     "what": "faster-whisper large-v3 on your NVIDIA GPU", "how": "pip install faster-whisper",
+                     "cost": "free, offline, private", "note": "Fast. Can merge retakes; review groups."})
+    plan.append({"id": "gemini", "status": "ready" if keys["GEMINI_API_KEY"] else "key",
+                 "what": "Gemini (Google AI Studio) chat-audio: hears retakes, strong Bangla",
+                 "how": "Free key at https://aistudio.google.com -> GEMINI_API_KEY in .env",
+                 "cost": "free tier", "note": "Best quality for raw-cut retake detection."})
+    plan.append({"id": "groq", "status": "ready" if keys["GROQ_API_KEY"] else "key",
+                 "what": "Groq Whisper large-v3 speech-to-text with word times",
+                 "how": "Free key at https://console.groq.com -> GROQ_API_KEY in .env",
+                 "cost": "free tier", "note": "Very fast; good when the PC is weak."})
+    if hw != "nvidia" and strong_cpu:
+        plan.append({"id": "local_cpu", "status": "ready" if has_fw else "install",
+                     "what": "faster-whisper on CPU", "how": "pip install faster-whisper",
+                     "cost": "free, offline, private", "note": "Works for short clips; slow (~4x realtime) and weaker on Bangla."})
+    if keys["OPENAI_API_KEY"] or keys["RAWCUT_API_KEY"] or keys["RAWCUT_STT_API_KEY"]:
+        plan.append({"id": "custom", "status": "ready", "what": "Your configured OpenAI / custom endpoint",
+                     "how": "already set in .env", "cost": "depends", "note": ""})
     else:
-        rec_rawcut = (
-            "Tier 1: if your running AI agent natively understands audio, transcribe directly with zero Whisper and zero API key. "
-            "Tier 2: this PC has limited CPU/RAM and no NVIDIA GPU, so local Whisper will be very slow. "
-            "Tier 3: set a free GEMINI_API_KEY in .env (from aistudio.google.com). "
-            "Tier 4: if neither your model nor your PC can transcribe, provide any timed transcript file (.srt, .vtt, .json, or timestamped .txt) or an API key."
-        )
+        plan.append({"id": "paid", "status": "key", "what": "OpenAI Whisper or any OpenAI-compatible endpoint",
+                     "how": "OPENAI_API_KEY, or RAWCUT_STT_BASE_URL + RAWCUT_STT_API_KEY", "cost": "paid", "note": ""})
+    plan.append({"id": "file", "status": "ready",
+                 "what": "Bring a timed transcript (.srt/.vtt/.json/timestamped .txt) from any tool",
+                 "how": "rawcut.py run <src> <out> --transcript subs.srt  |  transcript_io.py import subs.srt --out transcript.json",
+                 "cost": "free", "note": "Always works, even on a weak PC with no key."})
+    rank = ["agent", "gemini", "local_gpu", "groq", "custom", "local_cpu", "paid", "file"]
+    return sorted(plan, key=lambda p: rank.index(p["id"]))  # best quality first; status says what is missing
 
-    motion_ready = node_ok and npm_ok and ff_ok and engine_ready
+
+def collect_report(agent_hears: str = "unknown") -> dict:
+    ff_ok, ff_ver, ff_major = tool_version(["ffmpeg", "-version"])
+    fp_ok, _, _ = tool_version(["ffprobe", "-version"])
+    node_ok, node_ver, node_major = tool_version(["node", "-v"])
+    npm_ok, npm_ver, _ = tool_version(["npm", "-v"])
+    hw, hw_detail = detect_gpu()
+    cpu = os.cpu_count() or 0
+    ram = get_ram_gb()
+    strong_cpu = hw == "apple" or (cpu >= 8 and ram >= 12)
+    pkgs = {"numpy": has_module("numpy"), "Pillow": has_module("PIL"), "faster_whisper": has_module("faster_whisper")}
+
+    tio.load_env([str(ROOT)])
+    env = os.environ.get
+    keys = {k: bool((env(k) or "").strip()) for k in
+            ("GEMINI_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY", "RAWCUT_API_KEY", "RAWCUT_STT_API_KEY")}
+    keys["GEMINI_API_KEY"] = keys["GEMINI_API_KEY"] or bool((env("GOOGLE_API_KEY") or "").strip())
+    engine_installed = (ROOT / "engine" / "node_modules").is_dir()
+    py_ok = sys.version_info[:2] >= MIN_PYTHON
+
+    problems, steps = [], []
+    if not py_ok:
+        problems.append(f"Python {platform.python_version()} is too old (need {MIN_PYTHON[0]}.{MIN_PYTHON[1]}+).")
+    if not (ff_ok and fp_ok):
+        problems.append("ffmpeg/ffprobe missing.")
+        steps.append({"win32": "winget install Gyan.FFmpeg", "darwin": "brew install ffmpeg"}.get(
+            sys.platform, "sudo apt install ffmpeg"))
+    elif ff_major and ff_major < MIN_FFMPEG:
+        problems.append(f"ffmpeg {ff_major} is old (need {MIN_FFMPEG}+; 7+ recommended).")
+    if not node_ok or (node_major and node_major < MIN_NODE):
+        problems.append(f"Node.js {MIN_NODE}+ missing (needed for Remotion motion graphics).")
+        steps.append("Install Node.js LTS from https://nodejs.org")
+    if not pkgs["numpy"] or not pkgs["Pillow"]:
+        steps.append("pip install -r requirements.txt")
+    if node_ok and not engine_installed:
+        steps.append("cd engine && npm install")
+
+    plan = transcription_plan(hw, strong_cpu, pkgs["faster_whisper"], keys, agent_hears)
+    ready = [s for s in plan if s["status"] == "ready" and s["id"] != "file"]
+    best = ready[0] if ready else next((s for s in plan if s["status"] == "install"), plan[0])
+    can_time_speech = bool(ready)
+    base_ok = py_ok and ff_ok and fp_ok and pkgs["numpy"]
+    readiness = {
+        "skills_only": True,
+        "motion_graphics": bool(node_ok and npm_ok and ff_ok and engine_installed),
+        "raw_cut_audio": base_ok,
+        "raw_cut_video": base_ok and pkgs["Pillow"],
+        "speech_timing": best["id"] if can_time_speech else None,
+    }
+    if not can_time_speech:
+        if best["status"] == "install":
+            steps.append(best["how"])
+        steps.append("Pick one transcription option below (a free key takes 1 minute), or bring a timed transcript file.")
+    elif best["id"] == "local_cpu":
+        steps.append("Optional upgrade: a FREE GEMINI_API_KEY or GROQ_API_KEY is faster and better on Bangla than CPU Whisper.")
+
+    if not can_time_speech:
+        hw_word = {"nvidia": "this PC has an NVIDIA GPU", "apple": "this Mac is fast enough"}.get(
+            hw, "this PC is CPU-only" + ("" if strong_cpu else " and modest, so local Whisper would be very slow"))
+        message = (f"I can edit your video, but I need timed speech first. {hw_word.capitalize()}"
+                   + (", and my own model cannot listen to audio" if agent_hears == "no" else "")
+                   + ". The easiest fix: get a FREE Gemini key (aistudio.google.com) or a FREE Groq key "
+                     "(console.groq.com) and put it in .env. Or give me any subtitle/transcript file with times "
+                     "(.srt, .vtt, .json, timestamped .txt) and I will use that.")
+    else:
+        message = f"Speech timing will use: {best['what']} ({best['cost']})."
+        if best["id"] == "local_cpu":
+            message += " It works but is slow on long or Bangla recordings; a free Gemini or Groq key is the faster upgrade."
 
     return {
         "os": f"{platform.system()} {platform.release()}",
         "python": platform.python_version(),
-        "cpu_cores": cpu_cores,
-        "ram_gb": ram_gb,
-        "gpu": {"available": gpu_ok, "detail": gpu_desc},
+        "cpu_cores": cpu,
+        "ram_gb": ram,
+        "gpu": {"kind": hw, "detail": hw_detail},
+        "hardware_class": "gpu" if hw == "nvidia" else ("strong_cpu" if strong_cpu else "weak_cpu"),
         "tools": {
             "ffmpeg": {"installed": ff_ok, "major": ff_major, "detail": ff_ver},
             "ffprobe": {"installed": fp_ok},
-            "node": {"installed": node_ok, "detail": node_ver},
+            "node": {"installed": node_ok, "major": node_major, "detail": node_ver},
             "npm": {"installed": npm_ok, "detail": npm_ver},
         },
         "python_packages": pkgs,
-        "remotion_engine_installed": engine_ready,
-        "api_keys_configured": api_presence,
-        "readiness": {
-            "motion_graphics_only": motion_ready,
-            "raw_cut_local_gpu": ff_ok and fp_ok and pkgs["numpy"] and gpu_ok and pkgs["faster_whisper"],
-            "raw_cut_api": ff_ok and fp_ok and pkgs["numpy"] and (api_presence["GEMINI_API_KEY"] or api_presence["RAWCUT_API_KEY"]),
-            "transcription_guidance": rec_rawcut,
-        },
+        "remotion_engine_installed": engine_installed,
+        "api_keys_configured": keys,
+        "agent_hears_audio": agent_hears,
+        "readiness": readiness,
+        "transcription_plan": plan,
+        "problems": problems,
+        "next_steps": steps,
+        "message_for_user": message,
     }
 
 
+# ----------------------------------------------------------------------------- output
 def print_human_report(r: dict) -> None:
-    print("=== Agent Video Editor: System Setup Doctor ===")
-    print(f"OS / Hardware : {r['os']} | Python {r['python']} | {r['cpu_cores']} CPU cores | {r['ram_gb']} GB RAM")
-    print(f"GPU           : {r['gpu']['detail']}")
+    ok = lambda b: "OK " if b else "-- "
+    t = r["tools"]
+    print("=== Agent Video Editor: Setup Doctor ===")
+    print(f"Machine : {r['os']} | Python {r['python']} | {r['cpu_cores']} cores | {r['ram_gb']} GB RAM | {r['gpu']['detail']}")
+    print(f"Class   : {r['hardware_class']}")
     print("")
-    print("Core Tools:")
-    print(f"  ffmpeg      : {'OK' if r['tools']['ffmpeg']['installed'] else 'MISSING'} ({r['tools']['ffmpeg']['detail']})")
-    print(f"  ffprobe     : {'OK' if r['tools']['ffprobe']['installed'] else 'MISSING'}")
-    print(f"  node        : {'OK' if r['tools']['node']['installed'] else 'MISSING'} ({r['tools']['node']['detail']})")
-    print(f"  npm         : {'OK' if r['tools']['npm']['installed'] else 'MISSING'} ({r['tools']['npm']['detail']})")
-    print(f"  engine deps : {'OK (engine/node_modules installed)' if r['remotion_engine_installed'] else 'NOT INSTALLED (run: cd engine && npm install)'}")
+    print("Tools")
+    print(f"  {ok(t['ffmpeg']['installed'])} ffmpeg {t['ffmpeg']['major'] or ''}   {ok(t['ffprobe']['installed'])} ffprobe   "
+          f"{ok(t['node']['installed'])} node {t['node']['major'] or ''}   {ok(t['npm']['installed'])} npm   "
+          f"{ok(r['remotion_engine_installed'])} engine/node_modules")
+    p = r["python_packages"]
+    print(f"  {ok(p['numpy'])} numpy   {ok(p['Pillow'])} Pillow (video mode)   {ok(p['faster_whisper'])} faster-whisper (optional)")
+    print("Keys (set / not set only)")
+    print("  " + "   ".join(f"{ok(v)} {k}" for k, v in r["api_keys_configured"].items()))
     print("")
-    print("Python Packages:")
-    print(f"  numpy       : {'OK' if r['python_packages']['numpy'] else 'MISSING (pip install -r requirements.txt)'}")
-    print(f"  Pillow      : {'OK' if r['python_packages']['Pillow'] else 'MISSING (optional for audio-only, required for video raw-cut)'}")
-    print(f"  whisper     : {'OK' if r['python_packages']['faster_whisper'] else 'NOT INSTALLED (optional, only recommended with NVIDIA GPU)'}")
+    rd = r["readiness"]
+    print("Ready for")
+    print(f"  {ok(rd['skills_only'])} using the skills in any agent")
+    print(f"  {ok(rd['motion_graphics'])} motion graphics / reels / ads (Remotion)")
+    print(f"  {ok(rd['raw_cut_audio'])} raw-cut audio mode   {ok(rd['raw_cut_video'])} raw-cut video mode")
+    print(f"  {ok(bool(rd['speech_timing']))} speech timing" + (f" via {rd['speech_timing']}" if rd["speech_timing"] else ""))
     print("")
-    print("API Keys (presence only, never printed):")
-    print(f"  GEMINI_API_KEY : {'CONFIGURED' if r['api_keys_configured']['GEMINI_API_KEY'] else 'NOT SET'}")
-    print(f"  RAWCUT_API_KEY : {'CONFIGURED' if r['api_keys_configured']['RAWCUT_API_KEY'] else 'NOT SET'}")
+    print(f"Transcription plan (agent can hear audio: {r['agent_hears_audio']})")
+    for i, s in enumerate(r["transcription_plan"], 1):
+        print(f"  {i}. [{s['status']:<7}] {s['what']} ({s['cost']})")
+        print(f"       {s['how']}" + (f"  - {s['note']}" if s["note"] else ""))
+    if r["problems"]:
+        print("")
+        print("Problems")
+        for x in r["problems"]:
+            print(f"  ! {x}")
+    if r["next_steps"]:
+        print("")
+        print("Next steps")
+        for x in r["next_steps"]:
+            print(f"  > {x}")
     print("")
-    print("Workflow Readiness:")
-    print(f"  Motion Graphics / Reels / Ads Only : {'READY' if r['readiness']['motion_graphics_only'] else 'NEEDS SETUP (Node + FFmpeg + engine npm install)'}")
-    print(f"  Transcription Guidance             : {r['readiness']['transcription_guidance']}")
+    print("Tell the user: " + r["message_for_user"])
 
 
-def main() -> None:
-    p = argparse.ArgumentParser(description="Diagnose hardware and tool readiness for Agent Video Editor.")
-    p.add_argument("--json", action="store_true", help="Output structured JSON for AI agents")
-    args = p.parse_args()
-    report = collect_report()
-    if args.json:
-        print(json.dumps(report, indent=2))
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(description="Check machine readiness and pick a transcription plan.")
+    p.add_argument("--json", action="store_true", help="structured output for AI agents")
+    p.add_argument("--agent-hears", choices=("yes", "no", "unknown"), default="unknown",
+                   help="can the running agent's model take audio input directly?")
+    a = p.parse_args(argv)
+    report = collect_report(a.agent_hears)
+    if a.json:
+        print(json.dumps(report, indent=2, ensure_ascii=False))
     else:
         print_human_report(report)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

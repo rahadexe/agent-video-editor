@@ -44,7 +44,7 @@ MOCKUPS = [
     ("dashboard-chart", r"আর্ন|earn|গ্রো|\bgrow|ভিউ|\bviews|রিচ|analytics|income|আয়|সাবস্ক্রাইবার"),
     ("progress-loader", r"লোড|loading|অপেক্ষা|প্রসেস|render|রেন্ডার|ইনস্টল|install|সময় নেয়"),
     ("video-timeline", r"এডিট|\bedit|ক্লিপ|\bclip|কাট|ক্যাপশন|caption|ভিডিও|video"),
-    ("ai-chat-prompt", r"\bAI\b|এআই|prompt|প্রম্পট|install this|muse|claude|gemini|codex"),
+    ("ai-chat-prompt", r"\bAI\b|এআই|prompt|প্রম্পট|install this|chatgpt|claude|gemini|codex"),
     ("wallet-money", r"ডলার|টাকা|দাম|মূল্য|price|\$|ডিপোজিট|deposit"),
     ("browser-window", r"ওয়েবসাইট|website|ব্রাউজার|browser|লিংক|\blink|গুগল|google|সাইট"),
 ]
@@ -185,7 +185,7 @@ def pick(text, recent, k):
 
 
 def load_words(path):
-    j = json.load(open(path))
+    j = json.load(open(path, encoding="utf-8-sig"))
     if isinstance(j, dict) and "segments" in j:
         j = [w for s in j["segments"] for w in s.get("words", [])]
     return [{"word": str(w.get("word", w.get("text", ""))).strip(), "start": float(w["start"]), "end": float(w["end"])}
@@ -281,7 +281,7 @@ def main():
     ap.add_argument("--validate", action="store_true")
     ap.add_argument("--strict", action="store_true", help="also require a visual_brief on every beat")
     a = ap.parse_args()
-    edl = json.load(open(a.edl))
+    edl = json.load(open(a.edl, encoding="utf-8-sig"))
 
     if not a.validate:
         if not a.transcript:
@@ -315,7 +315,7 @@ def main():
                 k += 1
             sg["beats"] = beats
         out = a.out or a.edl
-        json.dump(edl, open(out, "w"), ensure_ascii=False, indent=2)
+        json.dump(edl, open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
         nb = sum(len(s.get("beats", [])) for s in edl["segments"])
         print(f"{nb} beats -> {out}")
     probs, warns = validate(edl, a.strict)

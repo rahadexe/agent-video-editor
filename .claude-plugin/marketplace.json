@@ -1,34 +1,112 @@
 {
   "name": "agent-video-editor",
   "owner": {
-    "name": "Agent Video Editor Contributors"
+    "name": "rahadexe"
   },
-  "description": "Autonomous local video editing skills for AI coding agents: dual-mode raw cutting, 16:9 screen tutorial motion graphics, 9:16 vertical Reels and Shorts, commercial digital product ads, and Bangla TTS script optimization.",
   "plugins": [
     {
+      "name": "video-editing-suite",
+      "description": "All five skills in one install: raw-cut, raw-clip-motion-editor, reels-motion-editor, digital-product-ad-editor and cartesia-bangla-voice.",
+      "source": "./",
+      "strict": false,
+      "version": "1.1.0",
+      "category": "video",
+      "keywords": [
+        "video",
+        "remotion",
+        "bangla"
+      ],
+      "skills": [
+        "./skills/raw-cut",
+        "./skills/raw-clip-motion-editor",
+        "./skills/reels-motion-editor",
+        "./skills/digital-product-ad-editor",
+        "./skills/cartesia-bangla-voice"
+      ]
+    },
+    {
       "name": "raw-cut",
-      "source": "./skills/raw-cut",
-      "description": "Dual-mode (Audio-Only and Video) raw take cleaner removing silences, pauses, false starts, retakes, and background voices via Python and FFmpeg."
+      "source": "./",
+      "description": "Dual-mode (Audio-Only and Video) raw take cleaner removing silences, pauses, false starts, retakes, and background voices via Python and FFmpeg.",
+      "strict": false,
+      "skills": [
+        "./skills/raw-cut"
+      ],
+      "version": "1.1.0",
+      "category": "video",
+      "keywords": [
+        "video",
+        "remotion",
+        "bangla"
+      ]
     },
     {
       "name": "raw-clip-motion-editor",
-      "source": "./skills/raw-clip-motion-editor",
-      "description": "Hybrid screen tutorial and pure-audio 16:9 motion graphics editor with screen activity analysis, beat EDL validation, and Remotion rendering."
+      "source": "./",
+      "description": "Hybrid screen tutorial and pure-audio 16:9 motion graphics editor with screen activity analysis, beat EDL validation, and Remotion rendering.",
+      "strict": false,
+      "skills": [
+        "./skills/raw-clip-motion-editor"
+      ],
+      "version": "1.1.0",
+      "category": "video",
+      "keywords": [
+        "video",
+        "remotion",
+        "bangla"
+      ]
     },
     {
       "name": "reels-motion-editor",
-      "source": "./skills/reels-motion-editor",
-      "description": "Multi-style 9:16 vertical motion graphics Reels and Shorts editor with millisecond voice sync and zero card clutter."
+      "source": "./",
+      "description": "Multi-style 9:16 vertical motion graphics Reels and Shorts editor with millisecond voice sync and zero card clutter.",
+      "strict": false,
+      "skills": [
+        "./skills/reels-motion-editor"
+      ],
+      "version": "1.1.0",
+      "category": "video",
+      "keywords": [
+        "video",
+        "remotion",
+        "bangla"
+      ]
     },
     {
       "name": "digital-product-ad-editor",
-      "source": "./skills/digital-product-ad-editor",
-      "description": "Commercial 9:16 and 16:9 motion graphics ad director with frame-0 action hooks and boxless official logos."
+      "source": "./",
+      "description": "Commercial 9:16 and 16:9 motion graphics ad director with frame-0 action hooks and boxless official logos.",
+      "strict": false,
+      "skills": [
+        "./skills/digital-product-ad-editor"
+      ],
+      "version": "1.1.0",
+      "category": "video",
+      "keywords": [
+        "video",
+        "remotion",
+        "bangla"
+      ]
     },
     {
       "name": "cartesia-bangla-voice",
-      "source": "./skills/cartesia-bangla-voice",
-      "description": "Bangla TTS script optimizer that fixes pronunciation of English brand names, verb endings, numbers, and punctuation for Cartesia and AI voice tools."
+      "source": "./",
+      "description": "Bangla TTS script optimizer that fixes pronunciation of English brand names, verb endings, numbers, and punctuation for Cartesia and AI voice tools.",
+      "strict": false,
+      "skills": [
+        "./skills/cartesia-bangla-voice"
+      ],
+      "version": "1.1.0",
+      "category": "voice",
+      "keywords": [
+        "video",
+        "remotion",
+        "bangla"
+      ]
     }
-  ]
+  ],
+  "metadata": {
+    "description": "Autonomous local video editing skills for AI coding agents: dual-mode raw cutting, 16:9 screen tutorial motion graphics, 9:16 vertical Reels and Shorts, commercial digital product ads, and Bangla TTS script optimization.",
+    "version": "1.1.0"
+  }
 }

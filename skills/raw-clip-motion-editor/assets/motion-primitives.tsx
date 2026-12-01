@@ -155,7 +155,7 @@ export const Logo: React.FC<
       }}
     >
       <Img
-        src={staticFile(`logos/${src}`)}
+        src={staticFile(`assets/logos/${src}`)}
         style={{
           width: cover ? '100%' : size * (tile ? 0.62 : 1),
           height: cover ? '100%' : size * (tile ? 0.62 : 1),
@@ -454,12 +454,31 @@ export const Burst: React.FC<{at: number; pos?: XY; colors?: string[]; n?: numbe
   );
 };
 
-/* ---------------- Clip thumbnail (clean HD 9:16 frames from project clips, NO distracting play button!) ---------------- */
-export const ClipThumb: React.FC<{idx: number; w: number; h: number; radius?: number}> = ({idx, w, h, radius = 18}) => (
-  <div style={{width: w, height: h, borderRadius: radius, overflow: 'hidden', position: 'relative', background: '#0B1220', boxShadow: '0 12px 26px rgba(15,23,42,0.28)'}}>
-    <Img src={staticFile(`thumbs/c${idx % 12}.jpg`)} style={{width: '100%', height: '100%', objectFit: 'cover'}} />
-  </div>
-);
+/* ---------------- Clip thumbnail (renders user-provided B-roll frame or clean studio gradient fallback) ---------------- */
+export const ClipThumb: React.FC<{idx?: number; src?: string; w: number; h: number; radius?: number}> = ({
+  idx = 0,
+  src,
+  w,
+  h,
+  radius = 18,
+}) => {
+  const hue = (205 + idx * 29) % 360;
+  return (
+    <div
+      style={{
+        width: w,
+        height: h,
+        borderRadius: radius,
+        overflow: 'hidden',
+        position: 'relative',
+        background: `linear-gradient(145deg, hsl(${hue}, 42%, 18%) 0%, hsl(${(hue + 28) % 360}, 48%, 11%) 100%)`,
+        boxShadow: '0 12px 26px rgba(15,23,42,0.28)',
+      }}
+    >
+      {src ? <Img src={staticFile(src)} style={{width: '100%', height: '100%', objectFit: 'cover'}} /> : null}
+    </div>
+  );
+};
 
 /* ---------------- Travel: an item flying along a curve ---------------- */
 export const Travel: React.FC<{
@@ -502,7 +521,7 @@ export const Travel: React.FC<{
     >
       {src ? (
         <div style={{width: size, height: size, borderRadius: size * 0.26, background: '#fff', boxShadow: '0 12px 30px rgba(0,0,0,.28)', display: 'flex', alignItems: 'center', justifyContent: 'center'}}>
-          <Img src={staticFile(`logos/${src}`)} style={{width: size * 0.6, height: size * 0.6, objectFit: 'contain'}} />
+          <Img src={staticFile(`assets/logos/${src}`)} style={{width: size * 0.6, height: size * 0.6, objectFit: 'contain'}} />
         </div>
       ) : null}
       {thumb !== undefined ? <ClipThumb idx={thumb} w={size * 0.8} h={size} radius={size * 0.14} /> : null}
@@ -512,9 +531,13 @@ export const Travel: React.FC<{
 };
 
 /* ---------------- Smooth 9:16 Smartphone Player (silky continuous Ken Burns + crossfade, NO choppy slideshow!) ---------------- */
-export const Phone: React.FC<C & {w?: number; speed?: number; single?: number; clipId?: number; tilt?: number; border?: string}> = ({
+export const Phone: React.FC<
+  C & {w?: number; speed?: number; single?: number; clipId?: number; frameA?: string; frameB?: string; tilt?: number; border?: string}
+> = ({
   w = 270,
   clipId = 0,
+  frameA,
+  frameB,
   tilt = 0,
   border = '#0F172A',
   ...c
@@ -542,20 +565,31 @@ export const Phone: React.FC<C & {w?: number; speed?: number; single?: number; c
           boxShadow: '0 26px 56px rgba(15,23,42,0.24)',
         }}
       >
-        <Img
-          src={staticFile(`hd_clips/c${clipId % 7}_1.jpg`)}
-          style={{
-            position: 'absolute',
-            inset: 0,
-            width: '100%',
-            height: '100%',
-            objectFit: 'cover',
-            transform: `scale(${zoomA})`,
-          }}
-        />
-        {fadeB > 0.01 && (
+        {frameA ? (
           <Img
-            src={staticFile(`hd_clips/c${clipId % 7}_4.jpg`)}
+            src={staticFile(frameA)}
+            style={{
+              position: 'absolute',
+              inset: 0,
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              transform: `scale(${zoomA})`,
+            }}
+          />
+        ) : (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              background: `linear-gradient(160deg, hsl(${(210 + clipId * 27) % 360}, 48%, 22%) 0%, #0F172A 100%)`,
+              transform: `scale(${zoomA})`,
+            }}
+          />
+        )}
+        {frameB && fadeB > 0.01 && (
+          <Img
+            src={staticFile(frameB)}
             style={{
               position: 'absolute',
               inset: 0,
@@ -766,9 +800,13 @@ export const Grid: React.FC<C & {cols: number; rows: number; tile?: number; gap?
                 opacity: Math.min(1, p * 1.8),
               }}
             >
-              <Img
-                src={staticFile(`hd_clips/c${i % 7}_${i >= 7 ? 5 : 2}.jpg`)}
-                style={{width: '100%', height: '100%', objectFit: 'cover', transform: `scale(${zoom})`}}
+              <div
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  background: `linear-gradient(155deg, hsl(${(205 + i * 24) % 360}, 46%, 24%) 0%, #0F172A 100%)`,
+                  transform: `scale(${zoom})`,
+                }}
               />
             </div>
           );

@@ -1,6 +1,6 @@
 ---
 name: cartesia-bangla-voice
-description: Writes or rewrites Bangla (Bengali) scripts so Cartesia (or any AI text-to-speech voice-over tool) pronounces them correctly and sounds human. Fixes the known TTS mistakes - English names with hyphenated suffixes (Nvidia-র), verbs ending in hoshonto ল (জানাল), hard-to-pronounce words (দরকষাকষি), numbers, and punctuation. Make sure to use this skill whenever the user mentions Cartesia, কার্টেসিয়া, Cartesia voice, TTS, text-to-speech, AI voice-over, "voice বানাবো", "ভয়েস দিয়ে বানাবো", or asks for a Bangla video/reel/shorts script that will be turned into audio by a tool, even if they don't name the tool explicitly but say it will be read by an AI voice. Also use it when the user reports that the voice mispronounced a Bangla word, and when they ask for a "Cartesia-ready", "voice-ready" or "proper voice" script. Do NOT use it for ordinary written Bangla content, or scripts the user will read aloud themselves, unless they say Cartesia or AI voice.
+description: "Write or fix Bangla scripts so Cartesia or any AI text-to-speech voice pronounces them correctly: English names with Bangla suffixes (Nvidia-র), hoshonto verb endings, hard words, numbers and punctuation. Use when the user mentions Cartesia, TTS, AI voice-over, \"ভয়েস দিয়ে বানাবো\", asks for a voice-ready Bangla script, or reports a mispronounced word. Not for scripts a person will read aloud."
 ---
 
 # Cartesia Bangla Voice (কার্টেসিয়া প্রপার ভয়েস)
@@ -83,3 +83,20 @@ Write numbers as spoken Bangla words, not digits: 2030 → দুই হাজ�
 7. Hook is short and strong?
 
 Then give the script, followed by the short list of changed risky words, and one line inviting the user to name any word the voice still gets wrong.
+
+## Memory: Record Fixes Without Being Asked
+
+- **Before you start**, read the rules that already apply. In an Agent Video Editor workspace
+  (`scripts/pipeline.py` exists): `python scripts/pipeline.py brief <slug>`, then follow
+  `projects/<slug>/BRIEF.md`. Anywhere else: the "Learned User Preferences" list in the project's `AGENTS.md`
+  or `CLAUDE.md`.
+- **Every time the user corrects something**, fix it and record it in the same turn. Never ask "should I
+  remember this?" and never wait to be told to.
+  - Workspace: `python scripts/pipeline.py learn "<rule>" --scope project:<slug>`. Use `global`,
+    `style:<id>` or `skill:cartesia-bangla-voice` instead when the user says "always" or "never". A fix the user already made
+    on another video is promoted to a wider scope automatically, so they never have to ask twice.
+  - Anywhere else: add `- <rule> (YYYY-MM-DD)` under a `Learned User Preferences` heading in the project's
+    `AGENTS.md` (create the heading if it is missing).
+- Write each rule as one sentence that says what to do, with the concrete value (`-16 LUFS`, `weight 800`,
+  `frame 0`), so the next video can be checked against it. Tell the user in one line: "Saved: ...".
+- A mispronounced word is a word fix, not a rule: add it to `references/word-fixes.md`.

@@ -5,11 +5,17 @@ pipeline.py: Self-maintaining CLI for Agent Video Editor.
 Commands:
   python scripts/pipeline.py status
   python scripts/pipeline.py sync-assets
-  python scripts/pipeline.py add-asset <file> [--category auto|logos|creator|thumbnails|sfx|music|icons|broll] [--name <filename>] [--tags a,b] [--move]
+  python scripts/pipeline.py add-asset <file> [--category auto|<category>] [--name <filename>] [--tags a,b] [--move] [--force]
   python scripts/pipeline.py find-asset <query>
-  python scripts/pipeline.py ingest-input <file> [--type auto|video|audio] [--move]
-  python scripts/pipeline.py new-project <slug> [--mode hybrid|pure-audio] [--style <style_id>]
+  python scripts/pipeline.py ingest-input <file> [--type auto|video|audio] [--move] [--force]
+  python scripts/pipeline.py new-project <slug> [--mode hybrid|pure-audio] [--style <id>] [--skill <name>]
   python scripts/pipeline.py new-style <style_id> --name "<Display Name>" [--best-for a,b]
+  python scripts/pipeline.py new-project <slug> --like <recipe> [--exact]     # next video like a finished one
+  python scripts/pipeline.py learn "<rule>" [--scope global|skill:<n>|style:<id>|recipe:<id>|project:<slug>]
+  python scripts/pipeline.py learn --list | learn --forget "<text>" --scope <scope>
+  python scripts/pipeline.py finalize <slug> --recipe <id> [--name "..."]      # freeze a finished video
+  python scripts/pipeline.py brief <slug>                                     # every rule for this video, merged
+  python scripts/pipeline.py recipes
   python scripts/pipeline.py doctor
 """
 import argparse
@@ -23,6 +29,9 @@ from pathlib import Path
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from studio_memory import DEFAULT_SKILL_BY_MODE, Studio, StudioError  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG_PATH = ROOT / "pipeline.config.json"
@@ -43,6 +52,9 @@ ALLOWED_ROOT_ENTRIES = {
     "LICENSE",
     "CONTRIBUTING.md",
     "requirements.txt",
+    "requirements-dev.txt",
+    "tests",
+    ".pytest_cache",
     "docs",
     ".github",
     ".claude-plugin",
@@ -57,6 +69,7 @@ ALLOWED_ROOT_ENTRIES = {
     "scripts",
     "engine",
     "projects",
+    "recipes",
     "work",
     "outputs",
 }
@@ -76,6 +89,14 @@ def load_json(path: Path, default=None):
 def save_json(path: Path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+
+def load_projects() -> dict:
+    """Projects from projects/registry.json, plus any legacy entries still kept in pipeline.config.json."""
+    legacy = load_json(CONFIG_PATH, default={}).get("projects", {}) if CONFIG_PATH.exists() else {}
+    current = load_json(PROJECTS_REGISTRY, default={"projects": {}})
+    current["projects"] = {**legacy, **current.get("projects", {})}
+    return current
 
 
 def infer_tags(category: str, rel_posix: str) -> list[str]:
@@ -181,11 +202,14 @@ def cmd_add_asset(args):
     if not dest.is_relative_to(cat_root):
         sys.exit("ERROR: Destination path escapes the asset vault directory.")
     dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.exists() and dest != src and not args.force:
+        sys.exit(f"ERROR: {dest.relative_to(ROOT)} already exists. Use --name for a new name or --force to replace it.")
 
-    if args.move:
-        shutil.move(str(src), str(dest))
-    else:
-        shutil.copy2(str(src), str(dest))
+    if dest != src:
+        if args.move:
+            shutil.move(str(src), str(dest))
+        else:
+            shutil.copy2(str(src), str(dest))
 
     static_path = f"assets/{dest.relative_to(ASSETS_DIR).as_posix()}"
     extra = {static_path: args.tags.split(",")} if args.tags else None
@@ -228,6 +252,11 @@ def cmd_ingest_input(args):
     dest_dir = ROOT / "inputs" / ("raw_video" if kind == "video" else "raw_audio")
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / src.name
+    if dest.exists() and dest != src and not args.force:
+        sys.exit(f"ERROR: {dest.relative_to(ROOT)} already exists. Rename the file or use --force to replace it.")
+    if dest == src:
+        print(f"Already in place: {dest.relative_to(ROOT)}")
+        return
     if args.move:
         shutil.move(str(src), str(dest))
     else:
@@ -239,12 +268,27 @@ def cmd_new_project(args):
     slug = re.sub(r"[^a-z0-9_]+", "_", args.slug.strip().lower()).strip("_")
     if not slug:
         sys.exit("ERROR: Provide a valid project slug (e.g., my_new_video).")
+    st = Studio(ROOT)
+    like, note = _run(lambda: st.resolve_like(args.like)) if args.like else ("", "")
+    if note:
+        print(f"--like: {note}")
+    rec = st.recipe(like) if like else {}
+    if args.exact and not rec:
+        sys.exit("ERROR: --exact only makes sense with --like <recipe>.")
 
-    mode = "hybrid_screen_tutorial" if args.mode == "hybrid" else "pure_audio_motion_graphics"
+    if args.mode:
+        mode = "hybrid_screen_tutorial" if args.mode == "hybrid" else "pure_audio_motion_graphics"
+    else:
+        mode = rec.get("mode") or "hybrid_screen_tutorial"
     styles_reg = load_json(STYLES_REGISTRY, default={})
-    style_id = args.style or styles_reg.get("default_by_mode", {}).get(mode, "clean_light_studio")
+    style_id = args.style or rec.get("style") or styles_reg.get("default_by_mode", {}).get(mode, "clean_light_studio")
     if style_id not in styles_reg.get("styles", {}):
         sys.exit(f"ERROR: Unknown style '{style_id}'. Registered styles: {', '.join(styles_reg.get('styles', {}).keys())}")
+    skill = args.skill or rec.get("skill") or DEFAULT_SKILL_BY_MODE.get(mode, "")
+    if skill and not (ROOT / "skills" / skill / "SKILL.md").exists():
+        sys.exit(f"ERROR: Unknown skill '{skill}'.")
+    if slug in st.projects() and not args.force:
+        sys.exit(f"ERROR: Project '{slug}' already exists. Pick another slug or use --force to re-scaffold.")
 
     proj_dir = ROOT / "projects" / slug
     (proj_dir / "qa_stills").mkdir(parents=True, exist_ok=True)
@@ -257,8 +301,10 @@ def cmd_new_project(args):
     cfg = load_json(PROJECTS_REGISTRY, default={"projects": {}})
     cfg.setdefault("projects", {})[slug] = {
         "mode": mode,
+        "skill": skill,
         "style": style_id,
         "composition_id": comp_id,
+        "created": datetime.date.today().isoformat(),
         "raw_input": "",
         "work_dir": f"work/{slug}",
         "project_dir": f"projects/{slug}",
@@ -271,11 +317,17 @@ def cmd_new_project(args):
         },
     }
     save_json(PROJECTS_REGISTRY, cfg)
-    print(f"Scaffolded project '{slug}' (mode={mode}, style={style_id}, composition={comp_id}):")
-    print(f"  - projects/{slug}/")
-    print(f"  - engine/src/projects/{slug}/")
+    copied = _run(lambda: st.start_from_recipe(slug, like, args.exact)) if rec else []
+    st.write_project_md(slug)
+    brief = st.brief(slug)
+    print(f"Scaffolded project '{slug}' (mode={mode}, skill={skill or '-'}, style={style_id}, composition={comp_id}):")
+    print(f"  - projects/{slug}/  (PROJECT.md for this video's fixes, BRIEF.md = every rule that applies)")
+    print(f"  - engine/src/projects/{slug}/" + (f"  ({len(copied)} files copied from recipe '{like}')" if rec else ""))
     print(f"  - engine/public/media/{slug}/")
-    print("  - Registered in projects/registry.json (local, gitignored)")
+    if rec:
+        how = "exact: frozen rules only" if args.exact else "improved: recipe + everything learned since"
+        print(f"  - Like recipe '{like}' ({how})")
+    print(f"Read {brief.relative_to(ROOT).as_posix()} before building.")
 
 
 def cmd_new_style(args):
@@ -293,6 +345,8 @@ def cmd_new_style(args):
             encoding="utf-8",
         )
 
+    module_name = scaffold_style_module(style_id, args.name)
+
     reg = load_json(STYLES_REGISTRY, default={"version": "1.0.0", "styles": {}})
     best_for = [s.strip() for s in args.best_for.split(",") if s.strip()] if args.best_for else ["general"]
     reg.setdefault("styles", {})[style_id] = {
@@ -301,16 +355,159 @@ def cmd_new_style(args):
         "status": "draft",
         "best_for": best_for,
         "spec": f"styles/{style_id}/STYLE.md",
-        "engine_module": f"engine/src/styles/{style_id}.tsx",
+        "engine_module": f"engine/src/styles/{module_name}.tsx",
         "reference_project": "",
     }
     save_json(STYLES_REGISTRY, reg)
     print(f"Created style '{style_id}' -> styles/{style_id}/STYLE.md")
-    print("Registered in styles/registry.json (next: add its React tokens/backdrop in engine/src/styles/).")
+    print(f"Engine module   -> engine/src/styles/{module_name}.tsx (registered in engine/src/styles/index.ts)")
+    print("Next: fill the STYLE.md spec, then tune the palette and Backdrop in the engine module.")
+
+
+def _camel(style_id: str) -> str:
+    parts = style_id.split("_")
+    return parts[0] + "".join(w.capitalize() for w in parts[1:])
+
+
+STYLE_MODULE_TEMPLATE = """import React from 'react';
+import {{AbsoluteFill}} from 'remotion';
+import type {{VideoStyleDefinition}} from './types';
+
+// {name}: starter tokens generated by `pipeline.py new-style`. Tune them to match styles/{style_id}/STYLE.md.
+export const {pascal}Backdrop: React.FC<{{frame: number; variant?: 'intro' | 'body'}}> = ({{variant = 'body'}}) => (
+  <AbsoluteFill
+    style={{{{
+      background:
+        variant === 'intro'
+          ? 'linear-gradient(155deg, #FAFAFA 0%, #F1F3F6 100%)'
+          : 'linear-gradient(145deg, #F7F8FA 0%, #ECEFF3 100%)',
+    }}}}
+  />
+);
+
+export const {camel}: VideoStyleDefinition = {{
+  id: '{style_id}',
+  name: '{name}',
+  palette: {{
+    canvasPrimary: '#F7F8FA',
+    canvasSecondary: '#ECEFF3',
+    ink: '#0F172A',
+    muted: '#64748B',
+    primary: '#2563EB',
+    accent: '#F97316',
+    positive: '#10B981',
+    negative: '#E11D48',
+  }},
+  Backdrop: {pascal}Backdrop,
+}};
+"""
+
+
+def scaffold_style_module(style_id: str, name: str) -> str:
+    """Create engine/src/styles/<camel>.tsx and register it in index.ts (idempotent)."""
+    camel = _camel(style_id)
+    pascal = camel[0].upper() + camel[1:]
+    styles_src = ROOT / "engine" / "src" / "styles"
+    module = styles_src / f"{camel}.tsx"
+    if not module.exists():
+        safe_name = name.replace("'", "\\'")
+        module.write_text(STYLE_MODULE_TEMPLATE.format(name=safe_name, style_id=style_id, camel=camel, pascal=pascal),
+                          encoding="utf-8", newline="\n")
+    index = styles_src / "index.ts"
+    if index.exists():
+        src = index.read_text(encoding="utf-8")
+        if f"from './{camel}'" not in src:
+            imports = list(re.finditer(r"^import \{[^}]+\} from '\./[^']+';\n", src, re.M))
+            exports = list(re.finditer(r"^export \{[^}]+\} from '\./[^']+';\n", src, re.M))
+            reg = re.search(r"(export const STYLE_REGISTRY[^=]*= \{\n)(.*?)(^\};)", src, re.M | re.S)
+            if imports and exports and reg:
+                src = (src[:reg.end(2)] + f"  {style_id}: {camel},\n" + src[reg.end(2):])
+                src = (src[:exports[-1].end()] + f"export {{{camel}, {pascal}Backdrop}} from './{camel}';\n"
+                       + src[exports[-1].end():])
+                src = src[:imports[-1].end()] + f"import {{{camel}}} from './{camel}';\n" + src[imports[-1].end():]
+                index.write_text(src, encoding="utf-8", newline="\n")
+            else:
+                print(f"NOTE: could not auto-register in {index.relative_to(ROOT)}; add '{style_id}: {camel}' to STYLE_REGISTRY.")
+    return camel
+
+
+# ----------------------------------------------------------------------------- memory, recipes, briefs
+def _studio() -> Studio:
+    return Studio(ROOT)
+
+
+def _run(fn):
+    try:
+        return fn()
+    except StudioError as exc:
+        sys.exit(f"ERROR: {exc}")
+
+
+def cmd_learn(args):
+    st = _studio()
+    if args.list:
+        total = 0
+        for scope in st.all_scopes():
+            rules = st.rules(scope)
+            if rules:
+                print(f"{scope}:")
+                for r in rules:
+                    print(f"  - {r.text}" + (f" ({r.date})" if r.date else ""))
+                total += len(rules)
+        print(f"{total} learned rule(s).")
+        return
+    if args.forget:
+        gone = _run(lambda: st.forget(args.forget, args.scope))
+        print(f"Forgot {len(gone)} rule(s) in {args.scope}." if gone
+              else f"No rule in {args.scope} matches '{args.forget}'.")
+        return
+    res = _run(lambda: st.learn(args.rule or "", args.scope, promote=not args.no_promote))
+    rel = res.path.relative_to(ROOT).as_posix()
+    print(f"Learned -> {rel} (logged in CHANGELOG.md). Future agents will follow it." if res.added
+          else f"Already recorded in {rel}.")
+    if res.already:
+        print(f"NOTE: a rule in {res.already} already says this. It was in the brief but was not followed: "
+              "re-read BRIEF.md and check the work against it.")
+    if res.promoted_to:
+        print(f"PROMOTED -> {res.promoted_to}: the same fix was made on {', '.join(res.seen_in)}, "
+              "so it now applies to every future video there. Tell the user in one line "
+              f"(undo: learn --forget \"<text>\" --scope {res.promoted_to}).")
+    if res.refreshed:
+        print(f"Briefs refreshed: {', '.join(res.refreshed)}")
+
+
+def cmd_finalize(args):
+    st = _studio()
+    rdir = _run(lambda: st.finalize(args.slug, args.recipe, name=args.name, force=args.force))
+    rec = st.recipe(rdir.name)
+    rel = rdir.relative_to(ROOT).as_posix()
+    print(f"Froze '{args.slug}' as recipe '{rec['id']}' -> {rel}/")
+    print(f"  {len(rec['files'])} code files, {len(rec['lessons'])} lessons, "
+          f"{len(rec['rules_snapshot'])} rules snapshotted")
+    print(f"  Next: write its '## Signature' in {rel}/RECIPE.md (what makes it work).")
+    if rec["lessons"]:
+        print("  Lessons that may deserve a wider scope (promote with learn --scope global|style:<id>|skill:<name>):")
+        for r in rec["lessons"]:
+            print(f"    - {r['text']}")
+
+
+def cmd_brief(args):
+    path = _run(lambda: _studio().brief(args.slug))
+    print(f"Brief -> {path.relative_to(ROOT).as_posix()} (read it before building)")
+
+
+def cmd_recipes(_args):
+    recs = _studio().recipes()
+    if not recs:
+        print("No recipes yet. Freeze a finished video with: pipeline.py finalize <slug> --recipe <id>")
+        return
+    for r in recs:
+        print(f"  {r['id']:28s} {r['name']}  [style {r['style']}, from {r['source_project']}, {r['created']}, "
+              f"{len(r.get('lessons', []))} lessons]")
 
 
 def cmd_status(_args):
-    cfg = load_json(PROJECTS_REGISTRY, default={"projects": {}})
+    cfg = load_projects()
     styles = load_json(STYLES_REGISTRY).get("styles", {})
     assets = load_json(ASSETS_REGISTRY)
     if not assets:
@@ -323,6 +520,8 @@ def cmd_status(_args):
     print("=== Agent Video Editor Status ===")
     print(f"Styles ({len(styles)}): {', '.join(styles.keys())}")
     print(f"Projects ({len(cfg.get('projects', {}))}): {', '.join(cfg.get('projects', {}).keys())}")
+    recs = Studio(ROOT).recipes()
+    print(f"Recipes ({len(recs)}): {', '.join(r['id'] for r in recs)}")
     print(f"Reusable Assets ({assets.get('total', 0)}): " + ", ".join(f"{k}={v}" for k, v in assets.get("counts", {}).items()))
     print(f"Inputs queued: {len(raw_vids)} video, {len(raw_auds)} audio")
     print(f"Final videos in outputs/video/final/: {len(finals)}")
@@ -341,7 +540,7 @@ def cmd_doctor(_args):
     if not CONFIG_PATH.exists():
         errors.append("Missing pipeline.config.json")
     else:
-        cfg = load_json(PROJECTS_REGISTRY, default={"projects": {}})
+        cfg = load_projects()
         for slug, proj in cfg.get("projects", {}).items():
             for key in ("project_dir", "engine_src", "engine_media"):
                 rel = proj.get(key)
@@ -367,10 +566,20 @@ def cmd_doctor(_args):
             if not (ROOT / item["path"]).exists():
                 errors.append(f"Stale asset in registry (run sync-assets): {item['path']}")
 
-    # 5. Check essential tools
-    for tool in ("python", "ffmpeg", "node", "npm"):
+    # 4b. Every registered style needs its spec and engine module
+    if STYLES_REGISTRY.exists():
+        for sid, sdata in load_json(STYLES_REGISTRY).get("styles", {}).items():
+            mod = sdata.get("engine_module")
+            if mod and not (ROOT / mod).exists():
+                warnings.append(f"Style '{sid}' engine module missing: {mod}")
+
+    # 5. Check essential tools (ffmpeg for every workflow; Node only for Remotion motion graphics)
+    for tool in ("ffmpeg", "ffprobe"):
         if shutil.which(tool) is None:
             errors.append(f"Required CLI tool not on PATH: {tool}")
+    for tool in ("node", "npm"):
+        if shutil.which(tool) is None:
+            warnings.append(f"{tool} not on PATH (needed only for Remotion motion graphics)")
 
     chrome_env = os.environ.get("CHROME_PATH", "").strip()
     if chrome_env and not Path(chrome_env).exists():
@@ -387,7 +596,7 @@ def cmd_doctor(_args):
     sys.exit(1 if errors else 0)
 
 
-def main():
+def main(argv=None):
     p = argparse.ArgumentParser(description="Agent Video Editor Automation CLI")
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -401,6 +610,7 @@ def main():
     pa.add_argument("--name", help="Optional normalized destination filename")
     pa.add_argument("--tags", help="Comma-separated searchable tags")
     pa.add_argument("--move", action="store_true", help="Move instead of copy")
+    pa.add_argument("--force", action="store_true", help="Replace an existing asset with the same name")
     pa.set_defaults(func=cmd_add_asset)
 
     pf = sub.add_parser("find-asset", help="Search saved reusable assets")
@@ -411,12 +621,18 @@ def main():
     pi.add_argument("file", help="Path to raw video or audio recording")
     pi.add_argument("--type", default="auto", choices=["auto", "video", "audio"])
     pi.add_argument("--move", action="store_true", help="Move instead of copy")
+    pi.add_argument("--force", action="store_true", help="Replace an existing input with the same name")
     pi.set_defaults(func=cmd_ingest_input)
 
     pp = sub.add_parser("new-project", help="Scaffold folders and register a new video project")
     pp.add_argument("slug", help="snake_case project slug")
-    pp.add_argument("--mode", default="hybrid", choices=["hybrid", "pure-audio"])
+    pp.add_argument("--mode", choices=["hybrid", "pure-audio"], help="default: from --like recipe, else hybrid")
     pp.add_argument("--style", help="Registered style ID from styles/registry.json")
+    pp.add_argument("--skill", help="Skill that builds it (default by mode)")
+    pp.add_argument("--like", metavar="RECIPE",
+                    help="Start from a recipe id, 'last', or a project slug (frozen on the fly if needed)")
+    pp.add_argument("--exact", action="store_true", help="With --like: use the frozen rules only, not newer ones")
+    pp.add_argument("--force", action="store_true", help="Re-scaffold an existing project")
     pp.set_defaults(func=cmd_new_project)
 
     ps = sub.add_parser("new-style", help="Scaffold and register a new reusable video style")
@@ -425,7 +641,30 @@ def main():
     ps.add_argument("--best-for", help="Comma-separated use-cases")
     ps.set_defaults(func=cmd_new_style)
 
-    args = p.parse_args()
+    pl = sub.add_parser("learn", help="Record a preference so future videos follow it")
+    pl.add_argument("rule", nargs="?", help="The rule, in one sentence")
+    pl.add_argument("--scope", default="global",
+                    help="global | skill:<name> | style:<id> | recipe:<id> | project:<slug>")
+    pl.add_argument("--list", action="store_true", help="Show every learned rule")
+    pl.add_argument("--forget", metavar="TEXT", help="Remove rules in --scope that contain TEXT")
+    pl.add_argument("--no-promote", action="store_true",
+                    help="Keep a project fix on this video even if the same fix was made on another video")
+    pl.set_defaults(func=cmd_learn)
+
+    pz = sub.add_parser("finalize", help="Freeze a finished video as a reusable recipe")
+    pz.add_argument("slug")
+    pz.add_argument("--recipe", required=True, help="snake_case recipe id")
+    pz.add_argument("--name", help="Display name")
+    pz.add_argument("--force", action="store_true", help="Refresh an existing recipe")
+    pz.set_defaults(func=cmd_finalize)
+
+    pb = sub.add_parser("brief", help="Compile projects/<slug>/BRIEF.md: every rule that applies to this video")
+    pb.add_argument("slug")
+    pb.set_defaults(func=cmd_brief)
+
+    sub.add_parser("recipes", help="List frozen recipes").set_defaults(func=cmd_recipes)
+
+    args = p.parse_args(argv)
     args.func(args)
 
 

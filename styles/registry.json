@@ -1,5 +1,6 @@
 {
   "version": "1.0.0",
+  "_about": "Two layers. Skill directions (skills/<skill>/references/styles/*.md) are portable docs that travel with a skill. Workspace styles (styles/<id>/STYLE.md + engine/src/styles/<module>.tsx) are the runnable tokens and backdrops. skill_refs links the two so one look is described once and implemented once.",
   "default_by_mode": {
     "pure_audio_motion_graphics": "clean_light_studio",
     "hybrid_screen_tutorial": "hybrid_tutorial_studio"
@@ -32,7 +33,10 @@
         "latin": "Inter",
         "bangla": "Hind Siliguri"
       },
-      "motion_profile": "Critically damped glides, zero bounce, 65-85% negative space, floating hero objects"
+      "motion_profile": "Critically damped glides, zero bounce, 65-85% negative space, floating hero objects",
+      "skill_refs": [
+        "skills/reels-motion-editor/references/styles/clean-light-studio.md"
+      ]
     },
     "hybrid_tutorial_studio": {
       "id": "hybrid_tutorial_studio",
@@ -59,7 +63,8 @@
         "latin": "Inter",
         "bangla": "Hind Siliguri"
       },
-      "motion_profile": "Energetic hook + calm explainers + 12-frame MG<->RAW rounded-card reveals, pixel-verified zooms & arrows"
+      "motion_profile": "Energetic hook + calm explainers + 12-frame MG<->RAW rounded-card reveals, pixel-verified zooms & arrows",
+      "skill_refs": []
     },
     "warm_editorial_studio": {
       "id": "warm_editorial_studio",
@@ -87,7 +92,17 @@
         "latin": "Inter",
         "bangla": "Hind Siliguri"
       },
-      "motion_profile": "Warm alabaster paper, subtle dot-matrix drift, boxless official logos, diagonal architectural wipes"
+      "motion_profile": "Warm alabaster paper, subtle dot-matrix drift, boxless official logos, diagonal architectural wipes",
+      "skill_refs": [
+        "skills/digital-product-ad-editor/references/styles/warm-editorial-alabaster.md"
+      ]
     }
-  }
+  },
+  "skill_only_directions": [
+    {
+      "skill": "digital-product-ad-editor",
+      "file": "skills/digital-product-ad-editor/references/styles/cool-light-saas.md",
+      "note": "Docs-only direction. Promote it with `pipeline.py new-style cool_light_saas` when you want engine tokens."
+    }
+  ]
 }

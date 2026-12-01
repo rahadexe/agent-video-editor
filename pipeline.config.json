@@ -1,6 +1,6 @@
 {
   "name": "agent-video-editor",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Open-source, self-maintaining, multi-style AI agent video editing pipeline: Raw Cut (Stage 1) -> Motion Graphics EDL & Remotion Engine (Stage 2 & 3) with a local reusable Asset Vault.",
   "automation": {
     "cli": "scripts/pipeline.py",
@@ -12,7 +12,14 @@
       "ingest_input": "python scripts/pipeline.py ingest-input <file>",
       "new_project": "python scripts/pipeline.py new-project <slug> --mode hybrid|pure-audio --style <style_id>",
       "new_style": "python scripts/pipeline.py new-style <style_id> --name \"<Name>\"",
-      "doctor": "python scripts/pipeline.py doctor"
+      "doctor": "python scripts/pipeline.py doctor",
+      "learn": "python scripts/pipeline.py learn \"<rule>\" --scope global|skill:<name>|style:<id>|recipe:<id>|project:<slug>",
+      "finalize": "python scripts/pipeline.py finalize <slug> --recipe <id>",
+      "new_project_like": "python scripts/pipeline.py new-project <slug> --like <recipe> [--exact]",
+      "brief": "python scripts/pipeline.py brief <slug>",
+      "recipes": "python scripts/pipeline.py recipes",
+      "setup_doctor": "python scripts/setup_doctor.py --agent-hears yes|no",
+      "check_repo": "python scripts/check_repo.py"
     }
   },
   "paths": {
@@ -25,7 +32,8 @@
       "root": "skills",
       "raw_cut": {
         "doc": "skills/raw-cut/SKILL.md",
-        "script": "skills/raw-cut/scripts/rawcut.py"
+        "script": "skills/raw-cut/scripts/rawcut.py",
+        "transcript_io": "skills/raw-cut/scripts/transcript_io.py"
       },
       "raw_clip_motion_editor": {
         "doc": "skills/raw-clip-motion-editor/SKILL.md",
@@ -37,7 +45,8 @@
           "analyze_activity": "skills/raw-clip-motion-editor/scripts/analyze_activity.py",
           "segment": "skills/raw-clip-motion-editor/scripts/segment.py",
           "make_beats": "skills/raw-clip-motion-editor/scripts/make_beats.py",
-          "check_idle": "skills/raw-clip-motion-editor/scripts/check_idle.py"
+          "check_idle": "skills/raw-clip-motion-editor/scripts/check_idle.py",
+          "transcript_io": "skills/raw-clip-motion-editor/scripts/transcript_io.py"
         }
       },
       "reels_motion_editor": {

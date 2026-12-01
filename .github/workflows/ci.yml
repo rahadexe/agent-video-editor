@@ -10,68 +10,64 @@ permissions:
   contents: read
 
 jobs:
-  verify:
-    runs-on: ubuntu-latest
+  python:
+    name: Python tools (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
+      - uses: actions/checkout@v5
 
-      - name: Set up Python
-        uses: actions/setup-python@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v5
+      - name: Install FFmpeg (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - name: Install FFmpeg (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Repository consistency (vendored copies, skills, marketplace, styles, no media)
+        run: python scripts/check_repo.py
+
+      - name: Tests (raw-cut end to end, transcript import, CLI, setup doctor)
+        run: python -m pytest -q tests
+        env:
+          PYTHONIOENCODING: utf-8
+
+      - name: Setup and workspace doctors
+        run: |
+          python scripts/setup_doctor.py
+          python scripts/pipeline.py doctor
+
+  engine:
+    name: Remotion engine
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
         with:
           node-version: "22"
+          cache: npm
+          cache-dependency-path: engine/package-lock.json
 
-      - name: Install FFmpeg and Python dependencies
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg
-          pip install -r requirements.txt
+      - name: Install engine dependencies (locked versions)
+        run: npm ci --no-fund --no-audit
 
-      - name: Verify zero binary media leaks
-        run: |
-          python - <<'EOF'
-          import pathlib, sys
-          bad_exts = {
-              ".mp4", ".mov", ".mkv", ".avi", ".webm",
-              ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg",
-              ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg",
-              ".ttf", ".otf", ".woff", ".woff2", ".zip",
-          }
-          skip = {".git", "node_modules", "__pycache__"}
-          leaks = [
-              p.as_posix()
-              for p in sorted(pathlib.Path(".").rglob("*"))
-              if p.is_file() and not (skip & set(p.parts)) and p.suffix.lower() in bad_exts
-          ]
-          if leaks:
-              print("Forbidden binary media files detected:", leaks, file=sys.stderr)
-              sys.exit(1)
-          print("Zero binary media leaks detected.")
-          EOF
+      - name: Typecheck
+        run: npm run typecheck
 
-      - name: Check Python syntax
-        run: |
-          python - <<'EOF'
-          import ast, pathlib
-          for p in sorted(pathlib.Path(".").rglob("*.py")):
-              if "node_modules" in p.parts:
-                  continue
-              ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
-          print("All Python scripts parsed cleanly.")
-          EOF
-
-      - name: Run pipeline and setup doctors
-        run: |
-          python scripts/pipeline.py doctor
-          python scripts/setup_doctor.py
-
-      - name: Install engine dependencies and typecheck
-        working-directory: engine
-        run: |
-          npm install --no-fund
-          npm run typecheck
+      - name: Render a starter still (proves the engine renders end to end)
+        run: node scripts/render_still.mjs --comp StarterDemo9x16 --frames 60 --out ../outputs/video/previews/ci --scale 0.4

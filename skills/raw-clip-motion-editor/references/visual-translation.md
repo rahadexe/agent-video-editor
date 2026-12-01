@@ -28,7 +28,7 @@ Rules: never put a picture on a beat just to fill space; never leave a concrete 
 
 1. **Find the subject.** What is this sentence about? Name the main noun (a tool, a place, a thing) and the verb (does what to what).
 2. **Pick the visual from the meaning**, in this order:
-   1. *A real interface the viewer will meet*: if the sentence names an app, site or action in an app, show a simplified version of that interface (see `mockup-kit.md`). "Telegram-এ জয়েন করুন" is a messenger window with a channel header and a Join button. "মেসেজ পাঠাবেন" is a message bubble typing out inside a chat. "Muse-এ ফাইল attach করে install this বলুন" is a chat prompt with a file chip and the typed words.
+   1. *A real interface the viewer will meet*: if the sentence names an app, site or action in an app, show a simplified version of that interface (see `mockup-kit.md`). "Telegram-এ জয়েন করুন" is a messenger window with a channel header and a Join button. "মেসেজ পাঠাবেন" is a message bubble typing out inside a chat. "ChatGPT-তে ফাইল attach করে install this বলুন" is a chat prompt with a file chip and the typed words.
    2. *A diagram of the idea*: a process becomes nodes and lines, a comparison becomes two halves, a sequence becomes numbered steps.
    3. *A symbolic object*: only when there is no interface or diagram (a coin for cost, a clock for time, a lock for security). One object, not a collection.
 3. **Write a `visual_brief`** in the EDL: one line, "what appears, what moves, what is emphasised". Example: `"Telegram-style chat: bot message bubble types out 'Join channel', blue Join button pulses once"`.

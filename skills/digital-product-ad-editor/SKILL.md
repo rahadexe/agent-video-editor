@@ -1,7 +1,7 @@
 ---
 name: digital-product-ad-editor
-description: Creates agency-grade 9:16 (and 16:9) motion-graphics commercial ads for digital products, SaaS tools, apps, subscription stores, courses, and online services from any voiceover or script (Bangla, English, or mixed). Ships with an extensible multi-direction visual system (currently 2 distinct Light-Theme directions — Cool Light SaaS Studio and Warm Editorial Alabaster — with room to add more styles cleanly), continuous millisecond-level purposeful motion graphics, zero-clutter typography, boxless official brand logos, and waveform-locked audio/SFX in Remotion. 100% portable and asset-free — works in any project or agent setup. Use whenever the user asks to create or edit a commercial ad, promo reel, Facebook/Instagram/TikTok/YouTube Shorts ad, or voiceover-driven digital product promo video.
-compatibility: Works with any agent environment having Node.js 18+, Remotion, Chromium/Chrome, and ffmpeg/ffprobe. Zero bundled binary assets or external pipeline dependencies required.
+description: "Make 9:16 or 16:9 motion-graphics ads for digital products, SaaS tools, apps, courses and online stores from a voice-over or script, built in Remotion: a hook in the first frame, continuous purposeful motion, clean official logos and pluggable light-theme styles. Bangla + English. Use for promo reels and Facebook, Instagram, TikTok or YouTube Shorts ads."
+compatibility: "Works with any agent environment having Node.js 18+, Remotion, Chromium/Chrome, and ffmpeg/ffprobe. Zero bundled binary assets or external pipeline dependencies required."
 ---
 
 # Digital Product Ad Editor
@@ -61,7 +61,7 @@ Never block or complain about missing assets — handle them autonomously in thi
 
 ### Step 2 — Voice Analysis & Audio Master
 1. Convert the voiceover to lossless `48 kHz` stereo 16-bit PCM WAV.
-2. Transcribe and map exact phrase/word timestamps (using `ffmpeg silencedetect` + listening/transcription).
+2. Transcribe and map exact phrase/word timestamps (using `ffmpeg silencedetect` + listening/transcription; without audio input use `transcript_io.py stt` with a free Groq key, or `transcript_io.py import` on any subtitle file, from the `raw-cut` skill).
 3. Mix voice normalized to **`-16 LUFS`** with subtle, beat-synced UI SFX (`whoosh`, `pop`, `click`, `success`) — never overpowering the voice.
 
 ### Step 3 — Script-to-Visual Beat Plan
@@ -96,3 +96,19 @@ Never blindly render a final MP4 before the user reviews the edit. Adapt cleanly
 ### Step 7 — Final Master Render & Verification
 1. Render high-quality `1080p` Master MP4 (`H.264`, `--crf=16`, `--pixel-format=yuv420p`, `--image-format=png`, `--audio-bitrate=320k`).
 2. Verify output duration, resolution (`1080×1920`), framerate (`30 fps`), video/audio codecs, and file size with `ffprobe` before delivering.
+
+## Memory: Record Fixes Without Being Asked
+
+- **Before you start**, read the rules that already apply. In an Agent Video Editor workspace
+  (`scripts/pipeline.py` exists): `python scripts/pipeline.py brief <slug>`, then follow
+  `projects/<slug>/BRIEF.md`. Anywhere else: the "Learned User Preferences" list in the project's `AGENTS.md`
+  or `CLAUDE.md`.
+- **Every time the user corrects something**, fix it and record it in the same turn. Never ask "should I
+  remember this?" and never wait to be told to.
+  - Workspace: `python scripts/pipeline.py learn "<rule>" --scope project:<slug>`. Use `global`,
+    `style:<id>` or `skill:digital-product-ad-editor` instead when the user says "always" or "never". A fix the user already made
+    on another video is promoted to a wider scope automatically, so they never have to ask twice.
+  - Anywhere else: add `- <rule> (YYYY-MM-DD)` under a `Learned User Preferences` heading in the project's
+    `AGENTS.md` (create the heading if it is missing).
+- Write each rule as one sentence that says what to do, with the concrete value (`-16 LUFS`, `weight 800`,
+  `frame 0`), so the next video can be checked against it. Tell the user in one line: "Saved: ...".

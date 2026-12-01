@@ -40,7 +40,7 @@ def main():
     energy = [float((np.abs(fr[i] - fr[i - 1]) > 24).mean()) for i in range(1, n)]
     times = [i / a.fps for i in range(1, n)]
 
-    edl = json.load(open(a.edl))
+    edl = json.load(open(a.edl, encoding="utf-8-sig"))
     found = []
     for sg in edl["segments"]:
         if sg["type"] not in ("INTRO", "MG", "OUTRO"):

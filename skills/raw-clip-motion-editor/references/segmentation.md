@@ -87,8 +87,8 @@ Targets are fractions of the frame: `[x, y, w, h]` for regions, `[x, y]` for poi
 
 ## Worked example
 
-Transcript at 96-124 s: "এই Muse AI কিন্তু বাংলাদেশ থেকে সরাসরি পাওয়া যায় না... তবে একটা সোর্স আছে যেখান থেকে অল্প মূল্যে নেওয়া যায়..."; screen static the whole time.
+Transcript at 96-124 s: "এই অ্যাপটা কিন্তু বাংলাদেশ থেকে সরাসরি পাওয়া যায় না... তবে একটা সোর্স আছে যেখান থেকে অল্প মূল্যে নেওয়া যায়..."; screen static the whole time.
 
 - Rule 2 applies: static for 28 s, voice explains availability and price -> `MG`.
-- Beats (each at most 4.5 s, so 28 s becomes 8-10 beats, never one long scene): "বাংলাদেশ থেকে সরাসরি পাওয়া যায় না" (`warning-card`, Muse badge with a blocked mark), "তবে একটা সোর্স আছে" (`contrast-split`, arrow to a source card), "অল্প মূল্যে" (`price-tag`, small price tag in the positive colour), and so on, with a different transition between them. See `scene-design.md`.
+- Beats (each at most 4.5 s, so 28 s becomes 8-10 beats, never one long scene): "বাংলাদেশ থেকে সরাসরি পাওয়া যায় না" (`warning-card`, app badge with a blocked mark), "তবে একটা সোর্স আছে" (`contrast-split`, arrow to a source card), "অল্প মূল্যে" (`price-tag`, small price tag in the positive colour), and so on, with a different transition between them. See `scene-design.md`.
 - Return to `RAW` when the voice says to go back to the screen.

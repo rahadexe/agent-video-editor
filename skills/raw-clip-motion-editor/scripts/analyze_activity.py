@@ -92,7 +92,7 @@ def main():
     json.dump({"video": a.video, "width": W, "height": H, "duration": round(dur, 2),
                "sample_fps": a.fps, "static_thr": a.static_thr,
                "static_spans": spans, "dark_spans": dark, "cuts": cuts, "samples": samples},
-              open(a.out, "w"), ensure_ascii=False)
+              open(a.out, "w", encoding="utf-8"), ensure_ascii=False)
     still_total = sum(s["end"] - s["start"] for s in spans)
     print(f"{a.video}: {dur:.1f}s, {len(spans)} static spans ({still_total:.1f}s still), {len(cuts)} cuts -> {a.out}")
 
